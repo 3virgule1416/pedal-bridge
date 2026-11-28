@@ -309,6 +309,7 @@ void flash()                                       // éclair au chargement d'un
 {
     for (int k = 1; k <= 10; k++) set_key(k, {255, 255, 255}, true);
     usleep(120000);
+    g_dirty = true;                                // repeindre après (le nouveau preset a pu être peint avant l'éclair)
 }
 
 /* Messages de PiPedal : [ {"message": nom, "reply": n?}, corps ]. */
