@@ -44,7 +44,7 @@ suivante, ou du cycle), jamais au moment approximatif de l'appui.
 |---|---|
 | `pb-leds` | DEL de la page PEDAL du Captain (suit PiPedal), toujours, relancé s'il plante |
 | `pb-garde` | gardien : pont absent → double switch rendu à PiPedal, Captain sur la page 0 |
-| `dls-session` | **fenêtre de choix** (`pb_demarrage`) : la **rangée du bas** du Captain (boutons 6 à 10) clignote en orange 8 s ; un appui sur l'un d'eux = **mode spectacle** (PiPedal seul : ni JACK, ni Hydrogen, ni SooperLooper, ni le pont ; rangée verte 2 s) ; sinon la session complète (`session.sh start`) |
+| `dls-session` | **fenêtre de choix** de 8 s sur la page START du Captain (`pb_demarrage`, §11 bis) : PiPedal seul, hotspot, carte verrouillée ; puis la session complète (`session.sh start`) sauf si PiPedal seul |
 
 En mode spectacle, le double switch et les DEL de la page PEDAL marchent
 comme avec PiPedal seul. À la main : `bash scripts/session.sh start` /
@@ -322,7 +322,8 @@ URI `…/looper-mono`, `…/looper-stereo` (« DLS Looper », « DLS Looper St. 
 | 1 | `DRUM` | CC21 à CC30, canal 2, 127 / 0 | pont |
 | 2 | `BROWSE` | CC31 à CC40, canal 2 | pont |
 | 3 | `PARTS` | CC41 à CC50, canal 2 | pont |
-| 4 | `LOOP` (à faire) | CC51 à CC60, canal 2 | pont |
+| 4 | `LOOP` (vide, à faire) | CC51 à CC60, canal 2 | pont (rien encore) |
+| 5 | `START` | CC61 à CC70, canal 2 | `pb_demarrage` (fenêtre de démarrage) |
 
 - Pages générées par `scripts/gen_captain.py` (`captain/pageN.txt`, fins de
   ligne Windows), à partir de l'en-tête de la page 0 du musicien ; à copier sur
@@ -575,7 +576,11 @@ Waveshare 2,42 po, SSD1309, 128 × 64, en SPI.
   Type et du Beat**, partie et variation, tempo, mesure et temps, état des
   boucles. Mise en page d'abord en images PNG sur le PC.
 
-## 11 bis. Fenêtre de démarrage, hotspot et carte verrouillée (décidé 2026-11-20, à faire)
+## 11 bis. Fenêtre de démarrage, hotspot et carte verrouillée
+
+État : page START, PiPedal seul et hotspot **faits** (testés au Captain le
+2026-11-28) ; carte verrouillée **à faire** (le choix est lu, mais rien n'est
+appliqué tant que `dls-verrou` n'est pas installé).
 
 Trois options **indépendantes**, choisies au Captain dans la fenêtre de 8 s au
 démarrage du Pi (`pb_demarrage`, service `dls-session`) :
@@ -614,17 +619,30 @@ ou le gardien la remettent de toute façon).
   les gros morceaux de **tous les kits** (sinon un kit périmé serait refait en
   mémoire à chaque démarrage : quelques secondes et du processeur au mauvais
   moment) ; lancée aussi automatiquement avant le redémarrage qui verrouille.
-- Hotspot : voir d'abord si PiPedal le gère déjà (réglages Wi-Fi de son
-  interface) et passer par lui. Avec la carte verrouillée, le « désactivé par
-  défaut » vient tout seul.
+- **Hotspot** : `pb_hotspot on|off|etat` passe par le websocket de PiPedal
+  (`getWifiConfigSettings` / `setWifiConfigSettings`) et ne change que le mode
+  (`on` = Always, `off` = Never) ; le mot de passe enregistré dans PiPedal est
+  gardé. À chaque démarrage, `dls-demarrage.sh` l'allume si choisi, l'éteint
+  sinon. Mot de passe à enregistrer **une fois** dans les réglages Wi-Fi de
+  PiPedal : sa page l'ignore si le mode est Never ; mettre « No remembered
+  Wi-Fi », taper le mot de passe, OK, puis remettre Never.
+- **Déroulement** (`scripts/dls-demarrage.sh`) : `pb_demarrage --lock 0|1`
+  (état actuel lu dans `/proc/cmdline`) écrit `CHOIX pedal= wifi= lock=` ;
+  hotspot en arrière-plan ; si `lock` diffère de l'état actuel,
+  `sudo -n /usr/local/sbin/dls-verrou on|off` (s'il est installé, sinon
+  noté au journal) ; session lancée sauf `pedal=1`.
+- Pendant la fenêtre, `/dev/shm/pb-demarrage` existe : `pb_leds` ne peint
+  rien, puis repeint toute la page PEDAL à la fin.
+- Test sans rien appliquer : `build/pb_demarrage --lock 0 30` (affiche
+  seulement le CHOIX).
 - À vérifier : PiPedal démarre bien en read-only ; journal du pont et fichiers
   temporaires déjà en mémoire (`/tmp`, `/dev/shm`).
 
 ## 12. Suite
 
-1. Vérifier au prochain redémarrage du Pi : services, fenêtre de la rangée du bas.
-2. **Fenêtre de démarrage complète** (§11 bis) : page START, hotspot, carte
-   verrouillée, commande « préparer ».
+1. Vérifier au prochain redémarrage du Pi : services, fenêtre START, hotspot.
+2. **Carte verrouillée** (§11 bis) : `overlayroot`, `dls-verrou` et sa règle
+   sudoers, commande « préparer ».
 3. **Fonctions de batterie restantes** (§7.7) : Batterie on/off, Break,
    Crash, Batterie légère, Fill long.
 4. **Page LOOPER** du Captain.

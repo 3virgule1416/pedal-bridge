@@ -1,17 +1,27 @@
 /*
- * pb_demarrage : fenêtre de choix au démarrage du Pi (mode spectacle).
+ * pb_demarrage : fenêtre de choix au démarrage du Pi (service dls-session).
  *
- * Dès que le MIDI Captain est là, toute la rangée du bas (boutons 6 à 10)
- * clignote en orange pendant 8 s. Un appui sur n'importe lequel d'entre eux
- * (page PEDAL : CC 6 à 10, canal 1) choisit le **mode spectacle** : rangée en
- * vert, code de sortie 1 (la session — JACK, Hydrogen, SooperLooper, le pont —
- * n'est pas lancée : PiPedal seul). Sans appui : code 0 (session complète).
- * Captain absent après 30 s : code 0.
+ * Dès que le MIDI Captain est là, il passe sur sa page 5 « START » (canal 2,
+ * CC 61 à 70 : rien n'y est lié dans PiPedal, les appuis ne déclenchent rien
+ * ailleurs) pendant 8 s. Trois options indépendantes, chacune en bascule (un
+ * deuxième appui annule) :
  *
- * Pendant la fenêtre, /dev/shm/pb-demarrage existe : pb_leds ne touche pas à
- * la rangée du bas.
+ *   rangée du bas (6 à 10) : PiPedal seul (sans batterie ni looper)
+ *                            clignote en orange ; choisi : vert fixe
+ *   bouton 5 (haut droite)  : hotspot Wi-Fi pour ce démarrage
+ *                            clignote en bleu ; choisi : bleu fixe
+ *   bouton 1 (haut gauche)  : carte SD verrouillée (read-only)
+ *                            rouge fixe = verrouillée, blanc = normale ;
+ *                            l'état de départ est donné par --lock 0|1
  *
- *   pb_demarrage [secondes, défaut 8]
+ * À la fin : Captain sur la page 0 (PEDAL), DEL éteintes (pb_leds les
+ * repeint), et une ligne sur la sortie standard, lue par dls-demarrage.sh :
+ *   CHOIX pedal=0|1 wifi=0|1 lock=0|1
+ * Captain absent après 30 s : CHOIX avec les valeurs par défaut.
+ *
+ * Pendant la fenêtre, /dev/shm/pb-demarrage existe : pb_leds ne peint pas.
+ *
+ *   pb_demarrage [--lock 0|1] [secondes, défaut 8]
  */
 #define _GNU_SOURCE
 #include <alsa/asoundlib.h>
@@ -22,6 +32,7 @@
 #include <unistd.h>
 
 static const char *FLAG = "/dev/shm/pb-demarrage";
+static const int CC0 = 61;                         /* page START : CC 61 à 70, canal 2 */
 static snd_seq_t *seq;
 static int out_port, in_port, cap_c = -1, cap_p = -1;
 
@@ -64,10 +75,22 @@ static void send_ev(snd_seq_event_t *ev)
     snd_seq_event_output_direct(seq, ev);
 }
 
-static void key(int k, int r, int g, int b)       /* 3 DEL d'une touche, RVB 8 bits */
+static void page(int n)                            /* canal 16, CC 20 = page */
+{
+    snd_seq_event_t ev;
+    snd_seq_ev_clear(&ev);
+    snd_seq_ev_set_controller(&ev, 15, 20, n);
+    send_ev(&ev);
+}
+
+static void key(int k, unsigned rgb)               /* 3 DEL d'une touche (1 à 10), RVB 8 bits */
 {
     unsigned char m[15] = {0xF0, 0x00, 0x04, 0x10, (unsigned char)k};
-    for (int i = 0; i < 3; i++) { m[5 + 3 * i] = r / 2; m[6 + 3 * i] = g / 2; m[7 + 3 * i] = b / 2; }
+    for (int i = 0; i < 3; i++) {
+        m[5 + 3 * i] = (rgb >> 16 & 0xFF) / 2;
+        m[6 + 3 * i] = (rgb >> 8 & 0xFF) / 2;
+        m[7 + 3 * i] = (rgb & 0xFF) / 2;
+    }
     m[14] = 0xF7;
     snd_seq_event_t ev;
     snd_seq_ev_clear(&ev);
@@ -75,59 +98,68 @@ static void key(int k, int r, int g, int b)       /* 3 DEL d'une touche, RVB 8 b
     send_ev(&ev);
 }
 
-static void row(int r, int g, int b)               /* rangée du bas : boutons 6 à 10 */
-{
-    for (int k = 6; k <= 10; k++) key(k, r, g, b);
-}
+enum { ORANGE = 0xFF6E00, GREEN = 0x00FF00, BLUE = 0x0040FF, RED = 0xFF0000, WHITE = 0xFFFFFF, OFF = 0 };
 
 int main(int argc, char **argv)
 {
-    const double window = argc > 1 ? atof(argv[1]) : 8.0;
-    if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_DUPLEX, SND_SEQ_NONBLOCK) < 0) return 0;
+    double window = 8.0;
+    int lock = 0, pedal = 0, wifi = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--lock") && i + 1 < argc) lock = atoi(argv[++i]) != 0;
+        else window = atof(argv[i]);
+    }
+    if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_DUPLEX, SND_SEQ_NONBLOCK) < 0) { seq = NULL; goto done; }
     snd_seq_set_client_name(seq, "pb_demarrage");
     out_port = snd_seq_create_simple_port(seq, "del", SND_SEQ_PORT_CAP_READ, SND_SEQ_PORT_TYPE_APPLICATION);
     in_port = snd_seq_create_simple_port(seq, "boutons", SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE,
                                          SND_SEQ_PORT_TYPE_APPLICATION);
-    const double t0 = now_s();
-    while (!find_captain()) {
-        if (now_s() - t0 > 30) { printf("pb_demarrage : Captain absent, démarrage normal\n"); return 0; }
-        usleep(500000);
+    {
+        const double t0 = now_s();
+        while (!find_captain()) {
+            if (now_s() - t0 > 30) { fprintf(stderr, "pb_demarrage : Captain absent\n"); goto done; }
+            usleep(500000);
+        }
     }
     usleep(1500000);                                   /* le Captain finit de démarrer */
     snd_seq_connect_from(seq, in_port, cap_c, cap_p);
-    FILE *f = fopen(FLAG, "w");
-    if (f) fclose(f);
-    snd_seq_event_t ev;
-    snd_seq_ev_clear(&ev);
-    snd_seq_ev_set_controller(&ev, 15, 20, 0);        /* page PEDAL (canal 16, CC 20 = 0) */
-    send_ev(&ev);
-    printf("pb_demarrage : un bouton du bas pendant %.0f s = mode spectacle\n", window);
-    fflush(stdout);
-    int show = 0, lit = -1;
-    const double start = now_s();
-    while (!show && now_s() - start < window) {
-        const int on = (int)((now_s() - start) * 4) % 2 == 0;   /* clignote 2 fois par seconde */
-        if (on != lit) { row(on ? 255 : 0, on ? 110 : 0, 0); lit = on; }
-        snd_seq_event_t *in = NULL;
-        while (snd_seq_event_input(seq, &in) >= 0 && in) {
-            if (in->type == SND_SEQ_EVENT_CONTROLLER && in->data.control.channel == 0 &&
-                in->data.control.param >= 6 && in->data.control.param <= 10 && in->data.control.value > 0)
-                show = 1;
-            in = NULL;
+    {
+        FILE *f = fopen(FLAG, "w");
+        if (f) fclose(f);
+    }
+    page(5);
+    usleep(100000);
+    fprintf(stderr, "pb_demarrage : fenêtre de %.0f s (bas : PiPedal seul ; haut droite : hotspot ; "
+                    "haut gauche : carte %s)\n", window, lock ? "verrouillée" : "normale");
+    {
+        const double start = now_s();
+        int lit = -1, last_lock = -1, last_pedal = -1, last_wifi = -1;
+        while (now_s() - start < window) {
+            const int on = (int)((now_s() - start) * 4) % 2 == 0;   /* clignote 2 fois par seconde */
+            if (on != lit || pedal != last_pedal || wifi != last_wifi || lock != last_lock) {
+                for (int k = 6; k <= 10; k++) key(k, pedal ? GREEN : on ? ORANGE : OFF);
+                key(5, wifi || on ? BLUE : OFF);
+                key(1, lock ? RED : WHITE);
+                lit = on; last_pedal = pedal; last_wifi = wifi; last_lock = lock;
+            }
+            snd_seq_event_t *in = NULL;
+            while (snd_seq_event_input(seq, &in) >= 0 && in) {
+                if (in->type == SND_SEQ_EVENT_CONTROLLER && in->data.control.channel == 1 &&
+                    in->data.control.value > 0) {
+                    const int k = (int)in->data.control.param - CC0 + 1;   /* touche 1 à 10 */
+                    if (k >= 6 && k <= 10) pedal = !pedal;
+                    else if (k == 5) wifi = !wifi;
+                    else if (k == 1) lock = !lock;
+                }
+                in = NULL;
+            }
+            usleep(20000);
         }
-        usleep(20000);
     }
-    if (show) {
-        row(0, 255, 0);
-        printf("pb_demarrage : MODE SPECTACLE (PiPedal seul, sans batterie ni looper)\n");
-        fflush(stdout);
-        sleep(2);
-        row(0, 0, 0);                                  /* puis éteinte : pb_leds remet ses couleurs */
-    } else {
-        row(0, 0, 0);
-        printf("pb_demarrage : démarrage normal (session complète)\n");
-    }
+    for (int k = 1; k <= 10; k++) key(k, OFF);
+    page(0);
     unlink(FLAG);
-    snd_seq_close(seq);
-    return show ? 1 : 0;
+done:
+    printf("CHOIX pedal=%d wifi=%d lock=%d\n", pedal, wifi, lock);
+    if (seq) snd_seq_close(seq);
+    return 0;
 }

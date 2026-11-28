@@ -296,9 +296,7 @@ void paint()
     }
     for (size_t i = 0; i < g_snaps.size() && i < 5; i++)
         if (g_snaps[i]) keys[6 + (int)i] = {*g_snaps[i], (int)i == g_selected};
-    const bool window = access("/dev/shm/pb-demarrage", F_OK) == 0;   // pb_demarrage : rangée du bas à lui
     for (int k = 1; k <= 10; k++) {
-        if (k >= 6 && window) continue;
         const auto it = keys.find(k);
         if (it == keys.end()) { set_key(k, {0, 0, 0}, true); continue; }
         const RGB c = it->second.first;
@@ -350,9 +348,11 @@ uint32_t g_hb = 0;
 double g_hb_t = 0;
 double g_ctl_try = 0;
 
-/* true : la page PEDAL est affichée, ou le pont ne donne plus signe de vie. */
+/* true : la page PEDAL est affichée, ou le pont ne donne plus signe de vie ;
+   jamais pendant la fenêtre de démarrage (repeint tout à la fin). */
 bool may_paint()
 {
+    if (access("/dev/shm/pb-demarrage", F_OK) == 0) return false;   // fenêtre de démarrage : page START
     if (!g_ctl && now_s() >= g_ctl_try) {
         g_ctl_try = now_s() + 2.0;
         char err[160];
@@ -425,10 +425,6 @@ int main()
             if (ev->type == SND_SEQ_EVENT_CONTROLLER && ev->data.control.channel == 0) g_dirty = true;
             ev = nullptr;
         }
-        static bool window_seen = false;           // fin de la fenêtre de démarrage : repeindre la rangée du bas
-        const bool window = access("/dev/shm/pb-demarrage", F_OK) == 0;
-        if (window_seen && !window) g_dirty = true;
-        window_seen = window;
         if (g_dirty && may) { paint(); g_dirty = false; }
     }
     if (fd >= 0) close(fd);

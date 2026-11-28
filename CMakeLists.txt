@@ -68,6 +68,9 @@ add_executable(pb_leds client/pb_leds.cc client/pipedal_ws.cc)
 target_include_directories(pb_leds PRIVATE common client)
 target_link_libraries(pb_leds PRIVATE pb_shm PkgConfig::ALSA)
 # Fenêtre de choix au démarrage du Pi (mode spectacle, bouton 10 du Captain)
+add_executable(pb_hotspot client/pb_hotspot.cc client/pipedal_ws.cc)
+target_include_directories(pb_hotspot PRIVATE client)
+
 add_executable(pb_demarrage tools/pb_demarrage.c)
 target_link_libraries(pb_demarrage PRIVATE PkgConfig::ALSA)
 # Gardien : pont absent -> double switch rendu à PiPedal, Captain page 0
