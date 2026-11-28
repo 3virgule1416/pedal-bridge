@@ -602,7 +602,7 @@ ou le gardien la remettent de toute façon).
 
 | Bouton | Pendant la fenêtre | Appui |
 |---|---|---|
-| Rangée du bas (6 à 10) | clignote en orange | **PiPedal seul** : clignotement arrêté, vert fixe |
+| Rangée du bas (6 à 10) | clignote en orange (de plus en plus vite : 1 fois par seconde au début, 6 à la fin ; pareil pour les autres) | **PiPedal seul** : clignotement arrêté, vert fixe |
 | Bouton 5 (haut droite) | clignote en bleu | **hotspot** : clignotement arrêté, bleu fixe |
 | Bouton 1 (haut gauche) | clignote dans la couleur de l'état actuel : **rouge** = carte verrouillée, **vert** = normale | **changer** : l'autre couleur, fixe ; un deuxième appui revient à l'état actuel (clignote) |
 

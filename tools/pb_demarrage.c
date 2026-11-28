@@ -231,8 +231,17 @@ int main(int argc, char **argv)
         const double start = now_s();
         double end = start + window;
         int lit = -1, last_lock = -1, last_pedal = -1, last_wifi = -1;
+        /* Clignotement de plus en plus rapide : 1 fois par seconde au début,
+         * 6 fois à la fin (selon le temps qui reste ; un appui redonne du temps). */
+        double phase = 0, last_t = start;
         while (now_s() < end) {
-            const int on = (int)((now_s() - start) * 4) % 2 == 0;   /* clignote 2 fois par seconde */
+            const double t = now_s();
+            double left = (end - t) / window;
+            if (left > 1) left = 1;
+            if (left < 0) left = 0;
+            phase += (t - last_t) * 2 * (1 + 5 * (1 - left));   /* 2 changements par clignotement */
+            last_t = t;
+            const int on = (int)phase % 2 == 0;
             if (on != lit || pedal != last_pedal || wifi != last_wifi || lock != last_lock) {
                 for (int k = 6; k <= 10; k++) key(k, pedal ? GREEN : on ? ORANGE : OFF);
                 key(5, wifi || on ? BLUE : OFF);
