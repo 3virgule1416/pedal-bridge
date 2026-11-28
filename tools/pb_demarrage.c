@@ -23,14 +23,15 @@
  * Pendant la fenêtre, /dev/shm/pb-demarrage existe : pb_leds ne peint pas.
  *
  * Au démarrage du Pi, le Captain (alimenté par le Pi) est vu sur l'USB bien
- * avant que son programme soit prêt : il ignore alors le changement de page,
- * et il ne répond à rien (on ne peut pas lui demander s'il est prêt). La page
- * START et les DEL lui sont donc renvoyées toutes les 0,5 s dès le début,
- * jusqu'au premier appui : START s'affiche dès qu'il est prêt. La fenêtre
- * dure 8 s, mais pas moins que jusqu'à 20 s après le démarrage du Pi
- * (PB_DEMARRAGE_MIN, le temps que le Captain démarre) ; après chaque appui,
- * il reste au moins 3 s pour se raviser. Le moment du premier appui est noté
- * au journal (pour régler PB_DEMARRAGE_MIN).
+ * avant que son programme soit prêt (environ 17 s) : il ignore alors ce qu'on
+ * lui envoie. On le « pingue » : toutes les 0,5 s, page START puis un
+ * relâchement simulé du bouton 2 (CC 2 = 3 sur le canal 16, commande externe
+ * du firmware, §11.1 de sa spécification). Sur START, ce bouton répond CC 62
+ * = 0 sur le canal 2 : le Captain est prêt et sur START, la fenêtre de 8 s
+ * commence. Sur la page PEDAL, le relâchement n'envoie rien (ses boutons
+ * n'ont qu'un message à l'appui) : PiPedal ne reçoit rien. Pas de réponse
+ * après 60 s : CHOIX par défaut. Après chaque appui, il reste au moins 3 s
+ * pour se raviser.
  *
  *   pb_demarrage [--lock 0|1] [secondes, défaut 8]
  */
@@ -120,6 +121,15 @@ static void key(int k, unsigned rgb)               /* 3 DEL d'une touche (1 à 1
     send_ev(&ev);
 }
 
+/* Relâchement simulé du bouton 2 (commande externe : CC 2 = 3, canal 16). */
+static void ping_key(void)
+{
+    snd_seq_event_t ev;
+    snd_seq_ev_clear(&ev);
+    snd_seq_ev_set_controller(&ev, 15, 2, 3);
+    send_ev(&ev);
+}
+
 enum { ORANGE = 0xFF6E00, GREEN = 0x00FF00, BLUE = 0x0040FF, RED = 0xFF0000, OFF = 0 };
 
 int main(int argc, char **argv)
@@ -148,27 +158,43 @@ int main(int argc, char **argv)
         FILE *f = fopen(FLAG, "w");
         if (f) fclose(f);
     }
-    page(5);
-    usleep(100000);
+    {
+        const double t0 = now_s();
+        int ready = 0;
+        double ping = 0;
+        while (!ready) {
+            if (now_s() - t0 > 60) {
+                fprintf(stderr, "pb_demarrage : le Captain ne répond pas\n");
+                page(0);
+                unlink(FLAG);
+                goto done;
+            }
+            if (now_s() >= ping) {
+                ping = now_s() + 0.5;
+                page(5);
+                usleep(30000);
+                ping_key();
+            }
+            snd_seq_event_t *in = NULL;
+            while (snd_seq_event_input(seq, &in) >= 0 && in) {
+                if (in->type == SND_SEQ_EVENT_CONTROLLER && in->data.control.channel == 1 &&
+                    (int)in->data.control.param >= CC0 && (int)in->data.control.param < CC0 + 10)
+                    ready = 1;                         /* réponse de la page START */
+                in = NULL;
+            }
+            usleep(20000);
+        }
+        fprintf(stderr, "pb_demarrage : Captain prêt après %.1f s (%.1f s depuis le démarrage du Pi)\n",
+                now_s() - t0, uptime_s());
+    }
     fprintf(stderr, "pb_demarrage : fenêtre de %.0f s (bas : PiPedal seul ; haut droite : hotspot ; "
                     "haut gauche : carte %s)\n", window, lock ? "verrouillée" : "normale");
     {
         const double start = now_s();
-        const char *m = getenv("PB_DEMARRAGE_MIN");
-        const double min_up = m ? atof(m) : 20.0;
         double end = start + window;
-        if (end < start + (min_up - uptime_s())) end = start + (min_up - uptime_s());
         int lit = -1, last_lock = -1, last_pedal = -1, last_wifi = -1;
-        double resend = start + 0.5;
-        int ready = 0;                                 /* un appui reçu de la page START : plus de renvoi */
         while (now_s() < end) {
             const int on = (int)((now_s() - start) * 4) % 2 == 0;   /* clignote 2 fois par seconde */
-            if (!ready && now_s() >= resend) {                   /* Captain pas encore prêt au premier envoi */
-                resend += 0.5;
-                page(5);
-                usleep(50000);
-                lit = -1;
-            }
             if (on != lit || pedal != last_pedal || wifi != last_wifi || lock != last_lock) {
                 for (int k = 6; k <= 10; k++) key(k, pedal ? GREEN : on ? ORANGE : OFF);
                 key(5, wifi || on ? BLUE : OFF);
@@ -180,11 +206,7 @@ int main(int argc, char **argv)
                 if (in->type == SND_SEQ_EVENT_CONTROLLER && in->data.control.channel == 1 &&
                     in->data.control.value > 0) {
                     const int k = (int)in->data.control.param - CC0 + 1;   /* touche 1 à 10 */
-                    if (k >= 1 && k <= 10) {
-                        if (!ready) fprintf(stderr, "pb_demarrage : premier appui à %.1f s du démarrage du Pi\n", uptime_s());
-                        ready = 1;
-                        if (end < now_s() + 3) end = now_s() + 3;   /* le temps de se raviser */
-                    }
+                    if (k >= 1 && k <= 10 && end < now_s() + 3) end = now_s() + 3;   /* le temps de se raviser */
                     if (k >= 6 && k <= 10) pedal = !pedal;
                     else if (k == 5) wifi = !wifi;
                     else if (k == 1) lock = !lock;
