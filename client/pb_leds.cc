@@ -27,7 +27,9 @@
 #include <poll.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -181,9 +183,43 @@ const std::map<std::string, RGB> COLORS = {      // palette « Material 500 » d
 const RGB EFFECT_DEFAULT = {0, 255, 0};          // effet sans couleur choisie
 const double DIM = 0.08;                         // éteint : 8 % de la couleur, les 3 DEL
 
+/* Couleur d'icône de PiPedal 2 : « oklchNNNN », teinte OKLCH de NNNN/10 degrés
+ * (PluginIcon.tsx, getIconColorSelections : 16 teintes tous les 22,5°, deux
+ * remplacées par des bleus clairs). Convertie en RVB linéaire (les DEL sont
+ * linéaires), puis poussée à pleine intensité : seule la teinte compte. */
+RGB oklch_rgb(double L, double C, double hue_deg)
+{
+    const double h = hue_deg * M_PI / 180, a = C * std::cos(h), b = C * std::sin(h);
+    const double l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    const double m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    const double s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+    const double l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
+    double c[3] = {4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+                   -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                   -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s};
+    double mx = 0;
+    for (double &v : c) { v = std::max(0.0, v); mx = std::max(mx, v); }
+    if (mx <= 0) return {255, 255, 255};
+    return {(int)std::lround(255 * c[0] / mx), (int)std::lround(255 * c[1] / mx), (int)std::lround(255 * c[2] / mx)};
+}
+
 RGB color_of(const std::string &key, RGB fallback)
 {
-    const auto it = COLORS.find(key);
+    if (key.compare(0, 5, "oklch") == 0 && key.size() > 5) {
+        const int k = std::atoi(key.c_str() + 5);           // angle × 10
+        if (k == 2025) return oklch_rgb(0.9, 0.25, 270);     // bleus clairs de remplacement
+        if (k == 2250) return oklch_rgb(0.95, 0.25, 180);
+        return oklch_rgb(0.8, 0.25, k / 10.0);
+    }
+    auto it = COLORS.find(key);
+    if (it == COLORS.end()) {                                // « deepPurple » -> « deep-purple »
+        std::string d;
+        for (char ch : key) {
+            if (ch >= 'A' && ch <= 'Z') { d += '-'; d += (char)(ch - 'A' + 'a'); }
+            else d += ch;
+        }
+        it = COLORS.find(d);
+    }
     return it == COLORS.end() ? fallback : it->second;
 }
 
