@@ -3,7 +3,7 @@
  *
  * Dès que le MIDI Captain est là, il passe sur sa page 5 « START » (canal 2,
  * CC 61 à 70 : rien n'y est lié dans PiPedal, les appuis ne déclenchent rien
- * ailleurs) pendant 8 s. Trois options indépendantes, chacune en bascule (un
+ * ailleurs) pendant 18 s. Trois options indépendantes, chacune en bascule (un
  * deuxième appui annule) :
  *
  *   rangée du bas (6 à 10) : PiPedal seul (sans batterie ni looper)
@@ -27,13 +27,13 @@
  * lui envoie. On le « pingue » : toutes les 0,5 s, page START puis un
  * relâchement simulé du bouton 2 (CC 2 = 3 sur le canal 16, commande externe
  * du firmware, §11.1 de sa spécification). Sur START, ce bouton répond CC 62
- * = 0 sur le canal 2 : le Captain est prêt et sur START, la fenêtre de 8 s
+ * = 0 sur le canal 2 : le Captain est prêt et sur START, la fenêtre de 18 s
  * commence. Sur la page PEDAL, le relâchement n'envoie rien (ses boutons
  * n'ont qu'un message à l'appui) : PiPedal ne reçoit rien. Pas de réponse
  * après 60 s : CHOIX par défaut. Après chaque appui, il reste au moins 3 s
  * pour se raviser.
  *
- *   pb_demarrage [--lock 0|1] [secondes, défaut 8]
+ *   pb_demarrage [--lock 0|1] [secondes, défaut 18] | --fin
  */
 #define _GNU_SOURCE
 #include <alsa/asoundlib.h>
@@ -156,9 +156,20 @@ enum { ORANGE = 0xFF6E00, GREEN = 0x00FF00, BLUE = 0x0040FF, RED = 0xFF0000, OFF
 
 int main(int argc, char **argv)
 {
-    double window = 8.0;
+    double window = 18.0;
     int lock = 0, pedal = 0, wifi = 0;
     for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--fin")) {               /* redémarrage raté : Captain rendu à PEDAL */
+            if (open_seq() && find_captain()) {
+                connect_captain();
+                for (int k = 1; k <= 10; k++) key(k, OFF);
+                page(0);
+                usleep(100000);
+            }
+            unlink(FLAG);
+            if (seq) snd_seq_close(seq);
+            return 0;
+        }
         if (!strcmp(argv[i], "--lock") && i + 1 < argc) lock = atoi(argv[++i]) != 0;
         else window = atof(argv[i]);
     }
@@ -250,6 +261,9 @@ int main(int argc, char **argv)
             }
             snd_seq_event_t *in = NULL;
             while (snd_seq_event_input(seq, &in) >= 0 && in) {
+                if (in->type == SND_SEQ_EVENT_CONTROLLER)
+                    fprintf(stderr, "pb_demarrage : reçu CC %d = %d, canal %d (à %.1f s du démarrage du Pi)\n",
+                            in->data.control.param, in->data.control.value, in->data.control.channel + 1, uptime_s());
                 if (in->type == SND_SEQ_EVENT_CONTROLLER && in->data.control.channel == 1 &&
                     in->data.control.value > 0) {
                     const int k = (int)in->data.control.param - CC0 + 1;   /* touche 1 à 10 */
@@ -263,9 +277,21 @@ int main(int argc, char **argv)
             usleep(20000);
         }
     }
-    for (int k = 1; k <= 10; k++) key(k, OFF);
-    page(0);
-    unlink(FLAG);
+    if (lock != lock0) {
+        /* Carte à basculer : le Pi va redémarrer. Le Captain reste sur START,
+         * bouton 1 fixe dans la nouvelle couleur, les autres éteints ; le
+         * drapeau reste (pb_leds ne peint pas). Redémarrage raté :
+         * dls-demarrage.sh lance pb_demarrage --fin. */
+        for (int k = 2; k <= 10; k++) key(k, OFF);
+        key(1, lock ? RED : GREEN);
+        usleep(100000);
+        fprintf(stderr, "pb_demarrage : carte %s au prochain démarrage, Captain laissé sur START\n",
+                lock ? "verrouillée" : "normale");
+    } else {
+        for (int k = 1; k <= 10; k++) key(k, OFF);
+        page(0);
+        unlink(FLAG);
+    }
 done:
     printf("CHOIX pedal=%d wifi=%d lock=%d\n", pedal, wifi, lock);
     if (seq) snd_seq_close(seq);

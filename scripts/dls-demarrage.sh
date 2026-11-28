@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Démarrage de la session DLS au démarrage du Pi (service dls-session).
 #
-# Fenêtre de choix de 8 s sur la page START du Captain (pb_demarrage), trois
+# Fenêtre de choix de 18 s sur la page START du Captain (pb_demarrage), trois
 # options indépendantes, chacune en bascule (un deuxième appui annule) :
 #   rangée du bas       : PiPedal seul (ni JACK, ni Hydrogen, ni SooperLooper, ni le pont)
 #   bouton 5 (haut dr.) : hotspot Wi-Fi pour ce démarrage (pb_hotspot ; sinon éteint)
@@ -33,18 +33,27 @@ if [ "$wifi" = 1 ]; then "$B/pb_hotspot" on & else "$B/pb_hotspot" off & fi
 # Verrouillage de la carte : changé seulement si on l'a demandé ; prend effet
 # au prochain démarrage (outil root dédié, autorisé sans mot de passe).
 # Avant de verrouiller : gros morceaux de tous les kits à jour (préparer).
-# dls-verrou redémarre le Pi : la session n'est pas lancée.
+# dls-verrou lance le redémarrage : on l'attend (le Captain reste sur START,
+# bouton 1 dans la nouvelle couleur). Raté : Captain rendu à PEDAL et
+# démarrage normal.
 if [ "$lock" != "$lock_now" ]; then
+  ok=0
   if [ -x /usr/local/sbin/dls-verrou ]; then
     if [ "$lock" = 1 ]; then
       bash "$(dirname "$S")/preparer.sh"
-      sudo -n /usr/local/sbin/dls-verrou on
+      sudo -n /usr/local/sbin/dls-verrou on && ok=1
     else
-      sudo -n /usr/local/sbin/dls-verrou off
-    fi || echo "dls-demarrage : échec du changement de verrouillage"
+      sudo -n /usr/local/sbin/dls-verrou off && ok=1
+    fi
+    [ "$ok" = 1 ] || echo "dls-demarrage : échec du changement de verrouillage"
   else
     echo "dls-demarrage : verrouillage de la carte non installé (dls-verrou), demande ignorée"
   fi
+  if [ "$ok" = 1 ]; then
+    sleep 45
+    echo "dls-demarrage : le redémarrage n'a pas eu lieu, démarrage normal"
+  fi
+  "$B/pb_demarrage" --fin
 fi
 
 if [ "$pedal" = 1 ]; then

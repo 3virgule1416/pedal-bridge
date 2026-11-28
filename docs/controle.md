@@ -44,7 +44,7 @@ suivante, ou du cycle), jamais au moment approximatif de l'appui.
 |---|---|
 | `pb-leds` | DEL de la page PEDAL du Captain (suit PiPedal), toujours, relancé s'il plante |
 | `pb-garde` | gardien : pont absent → double switch rendu à PiPedal, Captain sur la page 0 |
-| `dls-session` | **fenêtre de choix** de 8 s sur la page START du Captain (`pb_demarrage`, §11 bis) : PiPedal seul, hotspot, carte verrouillée ; puis la session complète (`session.sh start`) sauf si PiPedal seul |
+| `dls-session` | **fenêtre de choix** de 18 s sur la page START du Captain (`pb_demarrage`, §11 bis) : PiPedal seul, hotspot, carte verrouillée ; puis la session complète (`session.sh start`) sauf si PiPedal seul |
 
 En mode spectacle, le double switch et les DEL de la page PEDAL marchent
 comme avec PiPedal seul. À la main : `bash scripts/session.sh start` /
@@ -582,7 +582,7 @@ Waveshare 2,42 po, SSD1309, 128 × 64, en SPI.
 2026-11-28) ; carte verrouillée : `overlayroot` installé, `dls-verrou` et
 « préparer » écrits, **à installer et tester**.
 
-Trois options **indépendantes**, choisies au Captain dans la fenêtre de 8 s au
+Trois options **indépendantes**, choisies au Captain dans la fenêtre de 18 s au
 démarrage du Pi (`pb_demarrage`, service `dls-session`) :
 
 | Option | Effet | Dure |
@@ -608,8 +608,12 @@ ou le gardien la remettent de toute façon).
 
 - Chaque option est une **bascule** : un deuxième appui annule (le bouton
   reprend son état de départ : clignotement, ou sa couleur d'avant).
-- À la fin des 8 s, on applique ce qui est choisi à ce moment-là ; si l'état
-  de la carte a changé, le Pi bascule le verrouillage et **redémarre**.
+- À la fin des 18 s (au moins 3 s après le dernier appui), on applique ce
+  qui est choisi à ce moment-là ; si l'état de la carte a changé, le Pi
+  bascule le verrouillage et **redémarre**. Le Captain **reste sur START**
+  jusqu'au redémarrage : bouton 1 fixe dans la nouvelle couleur, les autres
+  éteints. Pas de redémarrage après 45 s : `pb_demarrage --fin` rend le
+  Captain à PEDAL et le démarrage continue normalement.
 - **Carte verrouillée** : système de fichiers en surcouche de Raspberry Pi OS
   (`raspi-config`, overlay) ; toutes les écritures vont en mémoire et
   disparaissent à l'extinction. Rien de ce qui change pendant la soirée n'est
@@ -644,7 +648,7 @@ ou le gardien la remettent de toute façon).
   il ne répond à aucune demande. `pb_demarrage` le « pingue » toutes les
   0,5 s : page START, puis relâchement simulé du bouton 2 (commande externe
   du firmware : CC 2 = 3 sur le canal 16, spécification FW5.0 §11.1). Sur
-  START, le bouton répond CC 62 = 0 (canal 2) : la fenêtre de 8 s commence.
+  START, le bouton répond CC 62 = 0 (canal 2) : la fenêtre de 18 s commence.
   Sur la page PEDAL, le relâchement n'envoie rien (ses boutons n'ont qu'un
   message à l'appui) : PiPedal ne reçoit rien. Le Captain ne renvoie rien
   pour un changement de page ni pour une demande d'identité, et `midithrough`
