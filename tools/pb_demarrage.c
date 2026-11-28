@@ -21,6 +21,12 @@
  *
  * Pendant la fenêtre, /dev/shm/pb-demarrage existe : pb_leds ne peint pas.
  *
+ * Au démarrage du Pi, le Captain (alimenté par le Pi) est vu sur l'USB bien
+ * avant que son programme soit prêt : il ignore alors le changement de page.
+ * La fenêtre n'ouvre donc pas avant 20 s après le démarrage du Pi
+ * (PB_DEMARRAGE_MIN), et la page START et les DEL sont renvoyées chaque
+ * seconde : le Captain les prend dès qu'il est prêt.
+ *
  *   pb_demarrage [--lock 0|1] [secondes, défaut 8]
  */
 #define _GNU_SOURCE
@@ -35,6 +41,17 @@ static const char *FLAG = "/dev/shm/pb-demarrage";
 static const int CC0 = 61;                         /* page START : CC 61 à 70, canal 2 */
 static snd_seq_t *seq;
 static int out_port, in_port, cap_c = -1, cap_p = -1;
+
+static double uptime_s(void)
+{
+    double u = 1e9;
+    FILE *f = fopen("/proc/uptime", "r");
+    if (f) {
+        if (fscanf(f, "%lf", &u) != 1) u = 1e9;
+        fclose(f);
+    }
+    return u;
+}
 
 static double now_s(void)
 {
@@ -121,6 +138,11 @@ int main(int argc, char **argv)
         }
     }
     usleep(1500000);                                   /* le Captain finit de démarrer */
+    {
+        const char *m = getenv("PB_DEMARRAGE_MIN");
+        const double min_up = m ? atof(m) : 20.0;
+        while (uptime_s() < min_up) usleep(200000);
+    }
     snd_seq_connect_from(seq, in_port, cap_c, cap_p);
     {
         FILE *f = fopen(FLAG, "w");
@@ -133,8 +155,16 @@ int main(int argc, char **argv)
     {
         const double start = now_s();
         int lit = -1, last_lock = -1, last_pedal = -1, last_wifi = -1;
+        double resend = start + 1.0;
+        int ready = 0;                                 /* un appui reçu de la page START : plus de renvoi */
         while (now_s() - start < window) {
             const int on = (int)((now_s() - start) * 4) % 2 == 0;   /* clignote 2 fois par seconde */
+            if (!ready && now_s() >= resend) {                   /* Captain pas encore prêt au premier envoi */
+                resend += 1.0;
+                page(5);
+                usleep(50000);
+                lit = -1;
+            }
             if (on != lit || pedal != last_pedal || wifi != last_wifi || lock != last_lock) {
                 for (int k = 6; k <= 10; k++) key(k, pedal ? GREEN : on ? ORANGE : OFF);
                 key(5, wifi || on ? BLUE : OFF);
@@ -146,6 +176,7 @@ int main(int argc, char **argv)
                 if (in->type == SND_SEQ_EVENT_CONTROLLER && in->data.control.channel == 1 &&
                     in->data.control.value > 0) {
                     const int k = (int)in->data.control.param - CC0 + 1;   /* touche 1 à 10 */
+                    if (k >= 1 && k <= 10) ready = 1;
                     if (k >= 6 && k <= 10) pedal = !pedal;
                     else if (k == 5) wifi = !wifi;
                     else if (k == 1) lock = !lock;
