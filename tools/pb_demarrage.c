@@ -11,8 +11,9 @@
  *   bouton 5 (haut droite)  : hotspot Wi-Fi pour ce démarrage
  *                            clignote en bleu ; choisi : bleu fixe
  *   bouton 1 (haut gauche)  : carte SD verrouillée (read-only)
- *                            rouge fixe = verrouillée, blanc = normale ;
- *                            l'état de départ est donné par --lock 0|1
+ *                            rouge = verrouillée, vert = normale ; clignote
+ *                            dans la couleur de l'état actuel (--lock 0|1) ;
+ *                            changé : l'autre couleur, fixe
  *
  * À la fin : Captain sur la page 0 (PEDAL), DEL éteintes (pb_leds les
  * repeint), et une ligne sur la sortie standard, lue par dls-demarrage.sh :
@@ -119,7 +120,7 @@ static void key(int k, unsigned rgb)               /* 3 DEL d'une touche (1 à 1
     send_ev(&ev);
 }
 
-enum { ORANGE = 0xFF6E00, GREEN = 0x00FF00, BLUE = 0x0040FF, RED = 0xFF0000, WHITE = 0xFFFFFF, OFF = 0 };
+enum { ORANGE = 0xFF6E00, GREEN = 0x00FF00, BLUE = 0x0040FF, RED = 0xFF0000, OFF = 0 };
 
 int main(int argc, char **argv)
 {
@@ -129,6 +130,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--lock") && i + 1 < argc) lock = atoi(argv[++i]) != 0;
         else window = atof(argv[i]);
     }
+    const int lock0 = lock;                            /* état actuel de la carte */
     if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_DUPLEX, SND_SEQ_NONBLOCK) < 0) { seq = NULL; goto done; }
     snd_seq_set_client_name(seq, "pb_demarrage");
     out_port = snd_seq_create_simple_port(seq, "del", SND_SEQ_PORT_CAP_READ, SND_SEQ_PORT_TYPE_APPLICATION);
@@ -170,7 +172,7 @@ int main(int argc, char **argv)
             if (on != lit || pedal != last_pedal || wifi != last_wifi || lock != last_lock) {
                 for (int k = 6; k <= 10; k++) key(k, pedal ? GREEN : on ? ORANGE : OFF);
                 key(5, wifi || on ? BLUE : OFF);
-                key(1, lock ? RED : WHITE);
+                key(1, lock != lock0 || on ? (lock ? RED : GREEN) : OFF);   /* inchangé : clignote */
                 lit = on; last_pedal = pedal; last_wifi = wifi; last_lock = lock;
             }
             snd_seq_event_t *in = NULL;

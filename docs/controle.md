@@ -604,7 +604,7 @@ ou le gardien la remettent de toute façon).
 |---|---|---|
 | Rangée du bas (6 à 10) | clignote en orange | **PiPedal seul** : clignotement arrêté, vert fixe |
 | Bouton 5 (haut droite) | clignote en bleu | **hotspot** : clignotement arrêté, bleu fixe |
-| Bouton 1 (haut gauche) | fixe : **rouge** = carte verrouillée, **blanc** = normale | bascule rouge ↔ blanc |
+| Bouton 1 (haut gauche) | clignote dans la couleur de l'état actuel : **rouge** = carte verrouillée, **vert** = normale | **changer** : l'autre couleur, fixe ; un deuxième appui revient à l'état actuel (clignote) |
 
 - Chaque option est une **bascule** : un deuxième appui annule (le bouton
   reprend son état de départ : clignotement, ou sa couleur d'avant).
