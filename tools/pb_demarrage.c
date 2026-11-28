@@ -90,12 +90,24 @@ static int find_captain(void)
     return 0;
 }
 
+static int g_send_rc;                              /* résultat du dernier envoi (< 0 : refusé) */
+
 static void send_ev(snd_seq_event_t *ev)
 {
     snd_seq_ev_set_source(ev, out_port);
     snd_seq_ev_set_dest(ev, cap_c, cap_p);
     snd_seq_ev_set_direct(ev);
-    snd_seq_event_output_direct(seq, ev);
+    g_send_rc = snd_seq_event_output_direct(seq, ev);
+}
+
+static int open_seq(void)
+{
+    if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_DUPLEX, SND_SEQ_NONBLOCK) < 0) { seq = NULL; return 0; }
+    snd_seq_set_client_name(seq, "pb_demarrage");
+    out_port = snd_seq_create_simple_port(seq, "del", SND_SEQ_PORT_CAP_READ, SND_SEQ_PORT_TYPE_APPLICATION);
+    in_port = snd_seq_create_simple_port(seq, "boutons", SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE,
+                                         SND_SEQ_PORT_TYPE_APPLICATION);
+    return 1;
 }
 
 static void page(int n)                            /* canal 16, CC 20 = page */
@@ -141,11 +153,7 @@ int main(int argc, char **argv)
         else window = atof(argv[i]);
     }
     const int lock0 = lock;                            /* état actuel de la carte */
-    if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_DUPLEX, SND_SEQ_NONBLOCK) < 0) { seq = NULL; goto done; }
-    snd_seq_set_client_name(seq, "pb_demarrage");
-    out_port = snd_seq_create_simple_port(seq, "del", SND_SEQ_PORT_CAP_READ, SND_SEQ_PORT_TYPE_APPLICATION);
-    in_port = snd_seq_create_simple_port(seq, "boutons", SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE,
-                                         SND_SEQ_PORT_TYPE_APPLICATION);
+    if (!open_seq()) goto done;
     {
         const double t0 = now_s();
         while (!find_captain()) {
@@ -153,30 +161,49 @@ int main(int argc, char **argv)
             usleep(500000);
         }
     }
+    fprintf(stderr, "pb_demarrage : Captain vu (client %d:%d) à %.1f s du démarrage du Pi\n", cap_c, cap_p, uptime_s());
     snd_seq_connect_from(seq, in_port, cap_c, cap_p);
     {
         FILE *f = fopen(FLAG, "w");
         if (f) fclose(f);
     }
     {
+        /* Ping jusqu'à la réponse. Toutes les 10 s sans réponse : connexion
+         * ALSA fermée et rouverte (au démarrage du Pi, celle ouverte trop tôt
+         * peut ne plus rien faire passer). Le journal dit ce qui s'est passé. */
         const double t0 = now_s();
-        int ready = 0;
-        double ping = 0;
+        int ready = 0, sent_err = 0, got = 0;
+        double ping = 0, reopen = t0 + 10;
         while (!ready) {
-            if (now_s() - t0 > 60) {
-                fprintf(stderr, "pb_demarrage : le Captain ne répond pas\n");
-                page(0);
+            if (now_s() - t0 > 90) {
+                fprintf(stderr, "pb_demarrage : le Captain ne répond pas (envois refusés : %d, messages reçus : %d)\n",
+                        sent_err, got);
+                if (seq) page(0);
                 unlink(FLAG);
                 goto done;
             }
+            if (now_s() >= reopen) {
+                reopen = now_s() + 10;
+                fprintf(stderr, "pb_demarrage : pas de réponse à %.1f s du démarrage du Pi (envois refusés : %d, "
+                                "messages reçus : %d) : connexion rouverte\n", uptime_s(), sent_err, got);
+                if (seq) snd_seq_close(seq);
+                seq = NULL;
+                if (!open_seq() || !find_captain()) {
+                    if (seq) { snd_seq_close(seq); seq = NULL; }
+                    reopen = now_s() + 1;              /* nouvel essai bientôt */
+                } else snd_seq_connect_from(seq, in_port, cap_c, cap_p);
+            }
+            if (!seq) { usleep(100000); continue; }
             if (now_s() >= ping) {
                 ping = now_s() + 0.5;
                 page(5);
                 usleep(30000);
                 ping_key();
+                if (g_send_rc < 0) sent_err++;
             }
             snd_seq_event_t *in = NULL;
             while (snd_seq_event_input(seq, &in) >= 0 && in) {
+                got++;
                 if (in->type == SND_SEQ_EVENT_CONTROLLER && in->data.control.channel == 1 &&
                     (int)in->data.control.param >= CC0 && (int)in->data.control.param < CC0 + 10)
                     ready = 1;                         /* réponse de la page START */
@@ -184,8 +211,8 @@ int main(int argc, char **argv)
             }
             usleep(20000);
         }
-        fprintf(stderr, "pb_demarrage : Captain prêt après %.1f s (%.1f s depuis le démarrage du Pi)\n",
-                now_s() - t0, uptime_s());
+        fprintf(stderr, "pb_demarrage : Captain prêt après %.1f s (%.1f s depuis le démarrage du Pi ; envois refusés : %d)\n",
+                now_s() - t0, uptime_s(), sent_err);
     }
     fprintf(stderr, "pb_demarrage : fenêtre de %.0f s (bas : PiPedal seul ; haut droite : hotspot ; "
                     "haut gauche : carte %s)\n", window, lock ? "verrouillée" : "normale");
