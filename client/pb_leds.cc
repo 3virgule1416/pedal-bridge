@@ -181,7 +181,7 @@ const std::map<std::string, RGB> COLORS = {      // palette « Material 500 » d
     {"grey", {158, 158, 158}}, {"blue-grey", {96, 125, 139}},
 };
 const RGB EFFECT_DEFAULT = {0, 255, 0};          // effet sans couleur choisie
-const double DIM = 0.08;                         // éteint : 8 % de la couleur, les 3 DEL
+const double DIM = 0.07;                         // éteint : 7 % de la couleur, les 3 DEL
 
 /* Couleur d'icône de PiPedal 2 : « oklchNNNN », teinte OKLCH de NNNN/10 degrés
  * (PluginIcon.tsx, getIconColorSelections : 16 teintes tous les 22,5°, deux
