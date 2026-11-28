@@ -179,7 +179,7 @@ const std::map<std::string, RGB> COLORS = {      // palette « Material 500 » d
     {"grey", {158, 158, 158}}, {"blue-grey", {96, 125, 139}},
 };
 const RGB EFFECT_DEFAULT = {0, 255, 0};          // effet sans couleur choisie
-const double DIM = 0.05;                         // éteint : 5 % de la couleur, une DEL
+const double DIM = 0.08;                         // éteint : 8 % de la couleur, les 3 DEL
 
 RGB color_of(const std::string &key, RGB fallback)
 {
@@ -307,7 +307,7 @@ void paint()
         if (it == keys.end()) { set_key(k, {0, 0, 0}, true); continue; }
         const RGB c = it->second.first;
         if (it->second.second) set_key(k, c, true);
-        else set_key(k, {(int)(c[0] * DIM), (int)(c[1] * DIM), (int)(c[2] * DIM)}, false);
+        else set_key(k, {(int)(c[0] * DIM), (int)(c[1] * DIM), (int)(c[2] * DIM)}, true);
     }
 }
 

@@ -461,7 +461,7 @@ PiPedal marchent **même sans le pont**. Il suit PiPedal par son websocket
 - touche N = CC N (1 à 10) lié dans PiPedal : **bypass d'un effet** (allumé si
   l'effet est actif) ou **interrupteur d'un effet** (allumé s'il est à 1) ;
 - **couleur de l'effet** = sa couleur d'icône dans PiPedal (clic sur le nom de
-  l'effet), sinon vert ; allumé : 3 DEL vives, éteint : 1 DEL à 5 % ;
+  l'effet), sinon vert ; allumé : 3 DEL vives, éteint : les 3 DEL à 8 % ;
 - snapshots 1 à 5 sur les touches 6 à 10 (devant), dans leur couleur,
   vifs si sélectionnés ;
 - **éclair blanc** de toutes les touches au chargement d'un preset ;
