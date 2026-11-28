@@ -1,7 +1,10 @@
 [Unit]
 Description=DLS : session (JACK, pb_timebase, SooperLooper, Hydrogen, pont) ; rangée du bas du Captain au démarrage = mode spectacle
-After=pipedald.service sound.target pb-leds.service pb-garde.service
-Wants=pipedald.service
+# Pas After=pipedald : la fenêtre de démarrage (pb_demarrage) n'a pas besoin
+# de PiPedal et s'ouvre dès que le Captain répond ; dls-demarrage.sh attend
+# PiPedal ensuite, avant la session.
+After=sound.target
+Wants=pipedald.service pb-leds.service pb-garde.service
 
 [Service]
 Type=oneshot

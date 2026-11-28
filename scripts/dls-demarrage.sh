@@ -53,6 +53,8 @@ if [ "$pedal" = 1 ]; then
   exit 0
 fi
 echo "dls-demarrage : session complète"
+# Le service démarre sans attendre PiPedal (fenêtre plus tôt) : l'attendre ici.
+for _ in $(seq 1 120); do systemctl is-active -q pipedald && break; sleep 0.5; done
 bash "$S" start
 st=$?
 wait
