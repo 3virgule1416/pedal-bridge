@@ -100,6 +100,16 @@ static void send_ev(snd_seq_event_t *ev)
     g_send_rc = snd_seq_event_output_direct(seq, ev);
 }
 
+/* Abonnements dans les deux sens. Sortie : le noyau n'ouvre la sortie MIDI
+ * du Captain que si quelqu'un y est abonné ; au démarrage du Pi, personne ne
+ * l'est encore (pont, pb_leds) et les envois directs sont refusés. */
+static void connect_captain(void)
+{
+    snd_seq_connect_from(seq, in_port, cap_c, cap_p);
+    const int rc = snd_seq_connect_to(seq, out_port, cap_c, cap_p);
+    if (rc < 0) fprintf(stderr, "pb_demarrage : abonnement vers le Captain refusé : %s\n", snd_strerror(rc));
+}
+
 static int open_seq(void)
 {
     if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_DUPLEX, SND_SEQ_NONBLOCK) < 0) { seq = NULL; return 0; }
@@ -162,7 +172,7 @@ int main(int argc, char **argv)
         }
     }
     fprintf(stderr, "pb_demarrage : Captain vu (client %d:%d) à %.1f s du démarrage du Pi\n", cap_c, cap_p, uptime_s());
-    snd_seq_connect_from(seq, in_port, cap_c, cap_p);
+    connect_captain();
     {
         FILE *f = fopen(FLAG, "w");
         if (f) fclose(f);
@@ -191,7 +201,7 @@ int main(int argc, char **argv)
                 if (!open_seq() || !find_captain()) {
                     if (seq) { snd_seq_close(seq); seq = NULL; }
                     reopen = now_s() + 1;              /* nouvel essai bientôt */
-                } else snd_seq_connect_from(seq, in_port, cap_c, cap_p);
+                } else connect_captain();
             }
             if (!seq) { usleep(100000); continue; }
             if (now_s() >= ping) {
@@ -199,7 +209,8 @@ int main(int argc, char **argv)
                 page(5);
                 usleep(30000);
                 ping_key();
-                if (g_send_rc < 0) sent_err++;
+                if (g_send_rc < 0 && sent_err++ == 0)
+                    fprintf(stderr, "pb_demarrage : envoi refusé : %s\n", snd_strerror(g_send_rc));
             }
             snd_seq_event_t *in = NULL;
             while (snd_seq_event_input(seq, &in) >= 0 && in) {
