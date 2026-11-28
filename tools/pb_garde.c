@@ -104,6 +104,9 @@ int main(void)
         }
         /* Captain sur la page 0, une fois après la disparition du pont. */
         if (was_alive && !page_sent && find(seq, "Feather RP2040", wr, &cc, &cp)) {
+            /* Abonné à la sortie du Captain : sans abonné (le pont vient de
+             * partir), le noyau ne l'ouvre pas et refuse les envois directs. */
+            snd_seq_connect_to(seq, out, cc, cp);
             snd_seq_event_t ev;
             snd_seq_ev_clear(&ev);
             snd_seq_ev_set_controller(&ev, 15, 20, 0);

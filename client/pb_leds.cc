@@ -211,7 +211,13 @@ bool find_captain()
                 const bool fresh = c != g_cap_c || p != g_cap_p;
                 g_cap_c = c;
                 g_cap_p = p;
-                if (fresh) snd_seq_connect_from(g_seq, g_in, c, p);   // ses boutons : repeindre après un appui
+                if (fresh) {
+                    snd_seq_connect_from(g_seq, g_in, c, p);   // ses boutons : repeindre après un appui
+                    /* Abonné à sa sortie : sans abonné (pont absent : PiPedal
+                     * seul, ou pont planté), le noyau ne l'ouvre pas et
+                     * refuse les envois directs (les DEL). */
+                    snd_seq_connect_to(g_seq, g_out, c, p);
+                }
                 return fresh;
             }
         }

@@ -475,6 +475,14 @@ la page PEDAL, ou si le pont ne donne plus signe de vie (`client_heartbeat`
 figé). Pendant la fenêtre de démarrage, il laisse la rangée du bas à
 `pb_demarrage`. `pipedal_leds.py` reste dans `captain-manager` comme référence.
 
+**Abonnement à la sortie du Captain** (appris le 2026-11-28) : le noyau
+n'ouvre la sortie MIDI du Captain que si un programme y est abonné ; sans
+abonné, les envois directs (DEL, page) sont refusés. Le pont, `pb_leds`,
+`pb_demarrage` et `pb_garde` s'y abonnent donc chacun, pour marcher même
+quand le pont est absent (PiPedal seul, pont planté, démarrage du Pi).
+Après l'éclair d'un changement de preset, `pb_leds` repeint toujours (sinon
+les DEL pouvaient rester blanches).
+
 ## 8. Tempo sans saut
 
 SooperLooper place sa grille depuis la trame 0 avec le tempo actuel. Un tempo
