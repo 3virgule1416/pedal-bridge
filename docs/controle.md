@@ -640,10 +640,29 @@ ou le gardien la remettent de toute façon).
   noté au journal) ; session lancée sauf `pedal=1`.
 - Pendant la fenêtre, `/dev/shm/pb-demarrage` existe : `pb_leds` ne peint
   rien, puis repeint toute la page PEDAL à la fin.
+- **Captain prêt ?** Il est vu sur l'USB avant que son programme tourne, et
+  il ne répond à aucune demande. `pb_demarrage` le « pingue » toutes les
+  0,5 s : page START, puis relâchement simulé du bouton 2 (commande externe
+  du firmware : CC 2 = 3 sur le canal 16, spécification FW5.0 §11.1). Sur
+  START, le bouton répond CC 62 = 0 (canal 2) : la fenêtre de 8 s commence.
+  Sur la page PEDAL, le relâchement n'envoie rien (ses boutons n'ont qu'un
+  message à l'appui) : PiPedal ne reçoit rien. Le Captain ne renvoie rien
+  pour un changement de page ni pour une demande d'identité, et `midithrough`
+  ne renvoie rien sur l'USB (essayé).
+- **Abonnement obligatoire** : le noyau n'ouvre la sortie MIDI du Captain que
+  si un programme y est abonné. Au démarrage du Pi, personne ne l'est encore
+  (pont, `pb_leds`) : les envois directs étaient tous refusés.
+  `pb_demarrage` s'abonne lui-même (et rouvre sa connexion toutes les 10 s
+  sans réponse ; abandon après 90 s, CHOIX par défaut).
+- **Au plus tôt** : `dls-session` ne dépend plus de PiPedal (`After=sound.target`
+  seulement) ; `dls-demarrage.sh` attend PiPedal après la fenêtre, avant la
+  session. Mesuré le 2026-11-28 : START à 5,2 s du démarrage du noyau (10 s
+  avant) ; le Captain met environ 4 s à démarrer quand on le rallume.
 - Test sans rien appliquer : `build/pb_demarrage --lock 0 30` (affiche
   seulement le CHOIX).
-- À vérifier : PiPedal démarre bien en read-only ; journal du pont et fichiers
-  temporaires déjà en mémoire (`/tmp`, `/dev/shm`).
+- Vérifié le 2026-11-28 : la carte verrouillée (racine `overlay`), PiPedal
+  et toute la session démarrent ; un fichier écrit verrouillé disparaît au
+  redémarrage ; `dls-verrou off` par SSH ramène la carte normale.
 
 ## 12. Suite
 

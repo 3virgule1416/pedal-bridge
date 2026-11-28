@@ -32,7 +32,7 @@ sudo apt autoremove -s
 |---|---|---|
 | `/usr/local/lib/lv2/pedal-bridge.lv2/` | plugins DLS Looper, DLS Drum, Send/Return (`*.ttl`, `pedal_bridge.so`, `browse.txt`) | `sudo rm -r` le dossier, puis redémarrer pipedald |
 | `/usr/local/lib/lv2/pedal-bridge-test.lv2/` | plugin de test (banc d'essai) | idem |
-| `/etc/systemd/system/pb-leds.service`, `pb-garde.service`, `dls-session.service` | services au démarrage du Pi (copies de `scripts/systemd/`) | `sudo systemctl disable --now pb-leds pb-garde dls-session`, puis `sudo rm` des trois fichiers et `sudo systemctl daemon-reload` |
+| `/etc/systemd/system/pb-leds.service`, `pb-garde.service`, `dls-session.service` | services au démarrage du Pi (copies de `scripts/systemd/` ; `dls-session` recopié le 2026-11-28 : ne dépend plus de PiPedal) | `sudo systemctl disable --now pb-leds pb-garde dls-session`, puis `sudo rm` des trois fichiers et `sudo systemctl daemon-reload` |
 | `/usr/local/sbin/dls-verrou` (root:root, 755) | verrouille ou déverrouille la carte SD puis redémarre (copie de `scripts/dls-verrou`) | `sudo rm` |
 | `/etc/sudoers.d/dls-verrou` (root:root, 440) | pedalboard peut lancer **seulement** `dls-verrou on/off/etat` sans mot de passe (copie de `scripts/sudoers-dls-verrou`) | `sudo rm` |
 | `/boot/firmware/cmdline.txt` | `overlayroot=tmpfs ` ajouté au début quand la carte est verrouillée (par `dls-verrou` ; copie d'origine : `cmdline.txt.dls`) | `sudo dls-verrou off` |
