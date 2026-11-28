@@ -14,6 +14,7 @@ Relevé du 2026-11-18 (historique `/var/log/apt/history.log` et dossiers).
 | 2026-11-13 | `apt-get install ./Downloads/pipedal_2.0.110_arm64.deb`, puis mise à jour automatique en 2.0.111 | PiPedal | oui (c'est le cœur) |
 | 2026-11-13 | `apt install --no-install-recommends jackd2 hydrogen sooperlooper xvfb x11vnc openbox` | serveur JACK, batterie, looper ; `xvfb x11vnc openbox` : affichage des interfaces graphiques à distance (mode `PB_GUI=1`) | `jackd2 hydrogen sooperlooper` : oui ; `xvfb x11vnc openbox` : seulement pour le mode avec interface |
 | 2026-11-14 | `apt install --no-install-recommends build-essential pkg-config cmake git lv2-dev libjack-jackd2-dev libzita-resampler-dev lilv-utils` | compiler pedal-bridge (plugins LV2 et client) ; `lilv-utils` : `lv2info` pour les tests | tant qu'on compile sur le Pi |
+| 2026-11-28 | `apt install overlayroot` (avec `cryptsetup`, `cryptsetup-bin`) | carte SD verrouillée (racine en lecture seule) ; l'initramfs est refait avec le crochet `overlayroot` | oui, tant qu'on veut la carte verrouillée (inactif sans `overlayroot=tmpfs` dans `cmdline.txt`) |
 | 2026-11-18 | `apt install --no-install-recommends qtbase5-dev libqt5svg5-dev qttools5-dev qttools5-dev-tools libsndfile1-dev libarchive-dev liblo-dev libasound2-dev libpulse-dev ladspa-sdk zlib1g-dev` (79 paquets avec leurs dépendances) | compiler Hydrogen 1.2.7 (bug #1953 : son doublé après un changement de tempo) | seulement le temps de compiler Hydrogen, **sauf `libasound2-dev`** : le pont s'en sert aussi (MIDI du Captain et de l'Axe), à garder tant qu'on compile le pont |
 
 Pour enlever un groupe de paquets de développement (leurs dépendances
@@ -32,6 +33,9 @@ sudo apt autoremove -s
 | `/usr/local/lib/lv2/pedal-bridge.lv2/` | plugins DLS Looper, DLS Drum, Send/Return (`*.ttl`, `pedal_bridge.so`, `browse.txt`) | `sudo rm -r` le dossier, puis redémarrer pipedald |
 | `/usr/local/lib/lv2/pedal-bridge-test.lv2/` | plugin de test (banc d'essai) | idem |
 | `/etc/systemd/system/pb-leds.service`, `pb-garde.service`, `dls-session.service` | services au démarrage du Pi (copies de `scripts/systemd/`) | `sudo systemctl disable --now pb-leds pb-garde dls-session`, puis `sudo rm` des trois fichiers et `sudo systemctl daemon-reload` |
+| `/usr/local/sbin/dls-verrou` (root:root, 755) | verrouille ou déverrouille la carte SD puis redémarre (copie de `scripts/dls-verrou`) | `sudo rm` |
+| `/etc/sudoers.d/dls-verrou` (root:root, 440) | pedalboard peut lancer **seulement** `dls-verrou on/off/etat` sans mot de passe (copie de `scripts/sudoers-dls-verrou`) | `sudo rm` |
+| `/boot/firmware/cmdline.txt` | `overlayroot=tmpfs ` ajouté au début quand la carte est verrouillée (par `dls-verrou` ; copie d'origine : `cmdline.txt.dls`) | `sudo dls-verrou off` |
 | `/usr/local/lib/lv2/lsp-plugins.lv2/` | plugins LSP (Send/Return de LSP) | **à garder tant que le musicien ne demande pas** (consigne) |
 
 ## 3. Dossier personnel (`/home/pedalboard`)

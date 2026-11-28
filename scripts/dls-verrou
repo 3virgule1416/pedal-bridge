@@ -1,0 +1,46 @@
+#!/bin/bash
+# dls-verrou : verrouille ou déverrouille la carte SD (racine en lecture seule,
+# écritures en mémoire : overlayroot de Raspberry Pi OS), puis redémarre.
+#
+#   dls-verrou on|off      change le réglage et redémarre (s'il change)
+#   dls-verrou etat        affiche l'état actuel et celui du prochain démarrage
+#
+# Installé en root : /usr/local/sbin/dls-verrou (root:root, 755). Seul outil
+# que pedalboard peut lancer avec sudo sans mot de passe
+# (/etc/sudoers.d/dls-verrou). Ne fait que ce que fait raspi-config
+# (enable_overlayfs / disable_overlayfs) : ajouter ou enlever
+# « overlayroot=tmpfs » au début de /boot/firmware/cmdline.txt (la partition
+# de démarrage n'est pas verrouillée, on peut donc toujours revenir). Une
+# copie de cmdline.txt est gardée à côté (cmdline.txt.dls) avant le premier
+# changement.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+CMDLINE=/boot/firmware/cmdline.txt
+
+now=0; grep -q 'overlayroot=tmpfs' /proc/cmdline && now=1
+conf=0; grep -q 'overlayroot=tmpfs' "$CMDLINE" && conf=1
+
+case "${1:-}" in
+  etat)
+    echo "carte : $([ $now = 1 ] && echo verrouillée || echo normale) ; prochain démarrage : $([ $conf = 1 ] && echo verrouillée || echo normale)"
+    exit 0 ;;
+  on)  want=1 ;;
+  off) want=0 ;;
+  *) echo "usage : dls-verrou on|off|etat" >&2; exit 2 ;;
+esac
+
+if [ "$want" = "$conf" ]; then
+  echo "dls-verrou : déjà $([ $want = 1 ] && echo verrouillée || echo normale) au prochain démarrage"
+  [ "$want" = "$now" ] && exit 0
+else
+  if [ "$want" = 1 ]; then
+    dpkg -s overlayroot >/dev/null 2>&1 || { echo "dls-verrou : overlayroot non installé" >&2; exit 1; }
+    [ -e "$CMDLINE.dls" ] || cp -p "$CMDLINE" "$CMDLINE.dls"
+    sed -i "$CMDLINE" -e 's/^/overlayroot=tmpfs /'
+  else
+    sed -i "$CMDLINE" -e 's/overlayroot=tmpfs //g'
+  fi
+  sync
+  echo "dls-verrou : $([ $want = 1 ] && echo verrouillée || echo normale) au prochain démarrage ; redémarrage"
+fi
+systemctl reboot

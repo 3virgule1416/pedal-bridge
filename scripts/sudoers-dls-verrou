@@ -1,0 +1,3 @@
+# /etc/sudoers.d/dls-verrou (root:root, 440) : pedalboard peut seulement
+# verrouiller ou déverrouiller la carte SD (et redémarrer), sans mot de passe.
+pedalboard ALL=(root) NOPASSWD: /usr/local/sbin/dls-verrou on, /usr/local/sbin/dls-verrou off, /usr/local/sbin/dls-verrou etat

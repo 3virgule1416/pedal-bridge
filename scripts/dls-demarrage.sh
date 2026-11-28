@@ -32,10 +32,16 @@ if [ "$wifi" = 1 ]; then "$B/pb_hotspot" on & else "$B/pb_hotspot" off & fi
 
 # Verrouillage de la carte : changé seulement si on l'a demandé ; prend effet
 # au prochain démarrage (outil root dédié, autorisé sans mot de passe).
+# Avant de verrouiller : gros morceaux de tous les kits à jour (préparer).
+# dls-verrou redémarre le Pi : la session n'est pas lancée.
 if [ "$lock" != "$lock_now" ]; then
   if [ -x /usr/local/sbin/dls-verrou ]; then
-    if [ "$lock" = 1 ]; then sudo -n /usr/local/sbin/dls-verrou on; else sudo -n /usr/local/sbin/dls-verrou off; fi \
-      || echo "dls-demarrage : échec du changement de verrouillage"
+    if [ "$lock" = 1 ]; then
+      bash "$(dirname "$S")/preparer.sh"
+      sudo -n /usr/local/sbin/dls-verrou on
+    else
+      sudo -n /usr/local/sbin/dls-verrou off
+    fi || echo "dls-demarrage : échec du changement de verrouillage"
   else
     echo "dls-demarrage : verrouillage de la carte non installé (dls-verrou), demande ignorée"
   fi

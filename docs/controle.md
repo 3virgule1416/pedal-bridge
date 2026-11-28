@@ -579,8 +579,8 @@ Waveshare 2,42 po, SSD1309, 128 × 64, en SPI.
 ## 11 bis. Fenêtre de démarrage, hotspot et carte verrouillée
 
 État : page START, PiPedal seul et hotspot **faits** (testés au Captain le
-2026-11-28) ; carte verrouillée **à faire** (le choix est lu, mais rien n'est
-appliqué tant que `dls-verrou` n'est pas installé).
+2026-11-28) ; carte verrouillée : `overlayroot` installé, `dls-verrou` et
+« préparer » écrits, **à installer et tester**.
 
 Trois options **indépendantes**, choisies au Captain dans la fenêtre de 8 s au
 démarrage du Pi (`pb_demarrage`, service `dls-session`) :
@@ -615,7 +615,14 @@ ou le gardien la remettent de toute façon).
   disparaissent à l'extinction. Rien de ce qui change pendant la soirée n'est
   gardé (presets modifiés, `choix.txt`, boucles sauvegardées, chansons
   ajoutées). Basculer demande root : petit service root dédié, avec accord.
-- Avant de verrouiller : commande **« préparer »** qui fabrique ou met à jour
+- **`dls-verrou on|off|etat`** (`scripts/dls-verrou`, installé en
+  `/usr/local/sbin`, seul outil permis sans mot de passe par
+  `/etc/sudoers.d/dls-verrou`) : ajoute ou enlève `overlayroot=tmpfs` au début
+  de `/boot/firmware/cmdline.txt` (comme `raspi-config`), puis redémarre. La
+  partition de démarrage reste modifiable : on peut toujours déverrouiller.
+  Avec la carte verrouillée, toute mise à jour (pont, chansons, presets) est
+  perdue au redémarrage : déverrouiller d'abord.
+- Avant de verrouiller : commande **« préparer »** (`scripts/preparer.sh`, 2,3 s par kit refait) qui fabrique ou met à jour
   les gros morceaux de **tous les kits** (sinon un kit périmé serait refait en
   mémoire à chaque démarrage : quelques secondes et du processeur au mauvais
   moment) ; lancée aussi automatiquement avant le redémarrage qui verrouille.
@@ -649,6 +656,9 @@ ou le gardien la remettent de toute façon).
 5. **Sections** (§9).
 6. **Écran OLED** (§11).
 7. Mode libre (§6 bis).
+8. **À la fin : installateur** pour un Raspberry Pi neuf (paquets, Hydrogen
+   1.2.7, plugins, services, sudoers, pages du Captain), à partir de
+   `docs/installations.md`.
 
 ## 13. Questions ouvertes
 
