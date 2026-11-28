@@ -475,6 +475,16 @@ la page PEDAL, ou si le pont ne donne plus signe de vie (`client_heartbeat`
 figé). Pendant la fenêtre de démarrage, il laisse la rangée du bas à
 `pb_demarrage`. `pipedal_leds.py` reste dans `captain-manager` comme référence.
 
+**Mémoire partagée effacée à la déconnexion** (constaté le 2026-11-28) :
+par défaut, `systemd-logind` efface tous les fichiers `/dev/shm` de
+pedalboard quand sa dernière connexion (PuTTY, SSH) se ferme, alors que la
+session DLS tourne sous ce même utilisateur : JACK perd ses fichiers
+(`session.sh start` en lance alors un deuxième) et le pont perd
+`/dev/shm/pedal-bridge-*`. Au démarrage du Pi sans connexion, rien ne se
+passe ; dès qu'on se connecte puis se déconnecte, la session casse.
+Correction : `RemoveIPC=no` (`scripts/systemd/logind-dls.conf` dans
+`/etc/systemd/logind.conf.d/dls.conf`).
+
 **Abonnement à la sortie du Captain** (appris le 2026-11-28) : le noyau
 n'ouvre la sortie MIDI du Captain que si un programme y est abonné ; sans
 abonné, les envois directs (DEL, page) sont refusés. Le pont, `pb_leds`,
