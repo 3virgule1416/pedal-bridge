@@ -174,7 +174,9 @@ ports sont rangés par section.
 
 `scripts/gros_morceau.py` réunit toutes les chansons, rendues pour un kit, dans
 `~/dls-batterie/gros/<kit>.h2song` (+ `.index.txt` : premier pattern et nombre
-par chanson ; `.parts.txt` : structure). Changer de **chanson** = sauter à sa
+par chanson, plus `@silence`, `@silence3`, `@final` et `@inst:K/S/R/C` :
+position de la grosse caisse, de la caisse claire, de son bord et de la crash
+dans la liste d'Hydrogen ; `.parts.txt` : structure). Changer de **chanson** = sauter à sa
 fenêtre de patterns, **même en jouant**, sans coupure. Changer de **kit** =
 ouvrir un autre gros morceau (~2,5 s, à l'arrêt). Refait automatiquement s'il
 manque ou s'il est plus vieux qu'une chanson, un `.kit` ou le script.
@@ -386,10 +388,11 @@ morceaux.
   bascule (Tap vert quand il est allumé).
 - Pas de démo sur cette page : Part ◀ ▶ ne parcourent que les parties, End va
   à la fin, Play démarre par l'intro.
-- **Pas encore faits** : Crash, Batterie légère, Fill long, Batterie on/off,
-  Break (§7.7).
+- Rangée du bas : action courte **au relâchement** (elles ont toutes une
+  action longue), longue dès 0,5 s de maintien (§7.7).
 - Couleurs : Tap blanc (vert : métronome), BPM jaune, → pages gris, Fill
-  orange, Var cyan, Part vert, Batterie vert foncé.
+  orange, Var cyan (Var ◀ **blanc** : batterie légère), Part vert, Batterie
+  vert foncé (**rouge** : coupée).
 
 ### 7.5 Page BROWSE (choisir, écouter la chanson)
 
@@ -439,15 +442,15 @@ morceaux.
   partie et **celle du milieu rouge** ; Back / Next : couleur de la
   sélection ; AutoFill vert / rouge.
 
-### 7.7 Fonctions encore à faire
+### 7.7 Fonctions de jeu (faites le 2026-11-28)
 
 | Fonction | Effet prévu |
 |---|---|
-| **Batterie on/off** | coupe la batterie (mute d'Hydrogen) ; boucles et tempo continuent ; revient pile sur le 1 |
-| **Batterie légère** | coupe grosse caisse et caisse claire, garde les cymbales (montées, passages calmes) ; bascule |
-| **Break** | une mesure de silence (ou un coup sur le 1), puis le groove repart |
-| **Crash** | un coup de crash sur le prochain 1 |
-| **Fill long** | fill de 2 mesures ou plus ; à défaut, deux fills courts |
+| **Batterie on/off** | coupée tout de suite (`/Hydrogen/MUTE`) ; le séquenceur, les boucles et le tempo continuent ; revient pile sur le prochain 1 (`UNMUTE`) ; à l'arrêt : tout de suite |
+| **Batterie légère** | grosse caisse et caisse claire (et son bord) coupées, cymbales gardées (`STRIP_MUTE_TOGGLE/n`, bascule) ; remise à zéro à l'ouverture d'un gros morceau |
+| **Break** | une mesure de silence à la mesure suivante (`@silence`, ou `@silence3` en 3/4), puis le groove reprend là où il en était |
+| **Crash** | un coup de crash sur le prochain 1 (`/Hydrogen/NOTE_ON` : note = 36 + position de l'instrument, envoyée 4 ms avant) ; à l'arrêt : tout de suite |
+| **Fill long** | deux fills de la partie à la suite (aucune chanson n'a de fill de 2 mesures) ; le même deux fois si la partie n'en a qu'un |
 | **Page LOOPER** | boutons du looper au pied, état des boucles en couleur |
 
 ### 7.8 DEL de la page PEDAL : `pb_leds`
@@ -708,13 +711,11 @@ ou le gardien la remettent de toute façon).
 
 ## 12. Suite
 
-1. **Fonctions de batterie restantes** (§7.7) : Batterie on/off, Break,
-   Crash, Batterie légère, Fill long.
-2. **Page LOOPER** du Captain.
-3. **Sections** (§9).
-4. **Écran OLED** (§11).
-5. Mode libre (§6 bis).
-6. **À la fin : installateur** pour un Raspberry Pi neuf (paquets, Hydrogen
+1. **Page LOOPER** du Captain.
+2. **Sections** (§9).
+3. **Écran OLED** (§11).
+4. Mode libre (§6 bis).
+5. **À la fin : installateur** pour un Raspberry Pi neuf (paquets, Hydrogen
    1.2.7, plugins, services, sudoers, pages du Captain), à partir de
    `docs/installations.md`.
 

@@ -513,6 +513,16 @@ void h2_send(const std::string &addr, const std::string *s, const float *f)
     sendto(g_osc, m.data(), m.size(), 0, (sockaddr *)&a, sizeof a);
 }
 void h2_float(const std::string &addr, float v) { h2_send(addr, nullptr, &v); }
+void h2_floats(const std::string &addr, float a, float b)
+{
+    std::string m;
+    put_str(m, addr);
+    put_str(m, ",ff");
+    put_f(m, a);
+    put_f(m, b);
+    sockaddr_in to = local(g_cfg.h2_port);
+    sendto(g_osc, m.data(), m.size(), 0, (sockaddr *)&to, sizeof to);
+}
 void h2_string(const std::string &addr, const std::string &v) { h2_send(addr, &v, nullptr); }
 
 /* Hydrogen écoute-t-il ? (port UDP ouvert : on ne peut pas lui « parler » sans effet) */
@@ -1128,11 +1138,15 @@ bool build_big(const std::string &big, const std::string &kit, const std::string
 std::map<std::string, std::map<std::string, std::vector<std::vector<int>>>> g_parts;
 int g_silence_abs = -1;                              // pattern « Silence » (décompte du métronome)
 int g_final_abs = -1;                                // pattern « Final hit » (fin sans outro)
+int g_silence3_abs = -1;                             // « Silence 3/4 » (Break d'une chanson en 3/4)
+std::map<std::string, int> g_inst;                   // rôle (K, S, R, C) -> position dans la liste d'Hydrogen
 std::string g_song_rel;                               // chanson en cours (chemin relatif)
 
 void load_index(const std::string &big)
 {
     g_index.clear();
+    g_inst.clear();
+    g_silence3_abs = -1;
     g_index_for = big;
     g_parts.clear();
     {
@@ -1161,6 +1175,8 @@ void load_index(const std::string &big)
         if (a == std::string::npos || b == std::string::npos) continue;
         if (line.substr(b + 1) == "@silence") { g_silence_abs = std::atoi(line.c_str()); continue; }
         if (line.substr(b + 1) == "@final") { g_final_abs = std::atoi(line.c_str()); continue; }
+        if (line.substr(b + 1) == "@silence3") { g_silence3_abs = std::atoi(line.c_str()); continue; }
+        if (line.compare(b + 1, 6, "@inst:") == 0) { g_inst[line.substr(b + 7)] = std::atoi(line.c_str()); continue; }
         g_index[line.substr(b + 1)] = {std::atoi(line.c_str()), std::atoi(line.c_str() + a + 1)};
     }
 }
@@ -1643,6 +1659,142 @@ std::string seq_fill()
     g_seq.once_kind = 8;
     g_seq.switch_at = at;
     return "ok fill " + std::to_string(f - g_off + 1);
+}
+
+/* --- Batterie on/off, Break, Crash, Batterie légère, Fill long (§7.7) --- */
+void paint_page();
+bool g_drum_off = false;                           // batterie coupée (MUTE d'Hydrogen)
+double g_drum_on_at = -1;                          // remise du son demandée : sur ce temps (barre)
+double g_crash_at = -1;                            // crash demandée : sur ce temps (barre)
+bool g_light = false;                              // batterie légère : grosse caisse et caisse claire coupées
+
+/* Fill long : deux fills de la partie à la suite (aucune chanson n'a de fill
+ * de 2 mesures), le second finit avec la mesure. */
+std::string seq_fill_long()
+{
+    if (!g_seq.active) return "erreur : pas de structure pour cette chanson";
+    if (g_seq.switch_at >= 0) return "déjà une bascule prévue";
+    const int f1 = fill_for_part();
+    if (f1 < 0) return "pas de fill dans cette chanson";
+    int f2 = fill_for_part();
+    double at, bpb;
+    if (!next_bar(at, bpb)) return "à l'arrêt : pas de fill";
+    const double len = size_beats(f2);
+    if (len < bpb) at += bpb - len;                    // si le second est court, il finit avec sa mesure
+    g_seq.once.assign({f1, f2});
+    g_seq.once_k.clear();
+    g_seq.once_kind = 8;
+    g_seq.switch_at = at;
+    return "ok fill long " + std::to_string(f1 - g_off + 1) + " + " + std::to_string(f2 - g_off + 1);
+}
+
+/* Break : une mesure de silence à la mesure suivante, puis le groove reprend
+ * là où il en était. */
+std::string seq_break()
+{
+    if (!g_seq.active) return "erreur : pas de structure pour cette chanson";
+    if (g_seq.switch_at >= 0) return "déjà une bascule prévue";
+    double at, bpb;
+    if (!transport_rolling() || !next_bar(at, bpb)) return "à l'arrêt : pas de break";
+    const int s = bpb < 3.5 && g_silence3_abs >= 0 ? g_silence3_abs : g_silence_abs;
+    if (s < 0) return "pas de mesure de silence (gros morceau à refaire)";
+    g_seq.once.assign(1, s);
+    g_seq.once_k.clear();
+    g_seq.once_kind = 8;
+    g_seq.switch_at = at;
+    return "ok break";
+}
+
+/* Batterie on/off : coupée tout de suite (le séquenceur continue), revient
+ * pile sur le prochain 1. */
+std::string drum_toggle()
+{
+    if (!g_drum_off) {
+        h2_send("/Hydrogen/MUTE", nullptr, nullptr);
+        g_drum_off = true;
+        g_drum_on_at = -1;
+        return "batterie coupée";
+    }
+    double at, bpb;
+    if (!transport_rolling() || !next_bar(at, bpb)) { // à l'arrêt : tout de suite
+        h2_send("/Hydrogen/UNMUTE", nullptr, nullptr);
+        g_drum_off = false;
+        return "batterie remise";
+    }
+    g_drum_on_at = at;
+    return "batterie remise au prochain 1";
+}
+
+/* Crash sur le prochain 1 (NOTE_ON : instrument = note - 36). */
+std::string drum_crash()
+{
+    const auto it = g_inst.find("C");
+    if (it == g_inst.end()) return "pas de crash dans ce kit (gros morceau à refaire)";
+    double at, bpb;
+    if (!transport_rolling() || !next_bar(at, bpb)) { // à l'arrêt : tout de suite
+        h2_floats("/Hydrogen/NOTE_ON", (float)(36 + it->second), 1.0f);
+        return "crash";
+    }
+    g_crash_at = at;
+    return "crash au prochain 1";
+}
+
+/* Batterie légère : grosse caisse et caisse claire (et son bord) coupées ou
+ * remises (STRIP_MUTE_TOGGLE : bascule, numéro à partir de 1). */
+std::string drum_light()
+{
+    int n = 0;
+    for (const char *role : {"K", "S", "R"}) {
+        const auto it = g_inst.find(role);
+        if (it == g_inst.end()) continue;
+        bool dup = false;                              // même instrument pour deux rôles : une fois
+        for (const char *r2 : {"K", "S", "R"}) {
+            if (std::string(r2) == role) break;
+            const auto j = g_inst.find(r2);
+            if (j != g_inst.end() && j->second == it->second) dup = true;
+        }
+        if (dup) continue;
+        h2_send("/Hydrogen/STRIP_MUTE_TOGGLE/" + std::to_string(it->second + 1), nullptr, nullptr);
+        n++;
+    }
+    if (!n) return "pas de grosse caisse ni de caisse claire (gros morceau à refaire)";
+    g_light = !g_light;
+    return g_light ? "batterie légère" : "batterie complète";
+}
+
+/* Nouveau gros morceau ouvert : Hydrogen a tout remis (son, instruments). */
+void drum_extras_reset()
+{
+    g_light = false;
+    g_crash_at = -1;
+    if (g_drum_off) { h2_send("/Hydrogen/UNMUTE", nullptr, nullptr); g_drum_off = false; }
+    g_drum_on_at = -1;
+}
+
+/* Appelé à chaque tour : crash et remise du son, au bon temps (un peu
+ * avant : Hydrogen joue au cycle suivant). */
+void drum_extras_tick()
+{
+    if (g_crash_at < 0 && g_drum_on_at < 0) return;
+    double now_b, bpb, beat_s;
+    if (!transport_rolling() || !transport_beats(now_b, bpb, beat_s)) {   // arrêté entre-temps
+        g_crash_at = -1;
+        if (g_drum_on_at >= 0) { h2_send("/Hydrogen/UNMUTE", nullptr, nullptr); g_drum_off = false; g_drum_on_at = -1; }
+        return;
+    }
+    const double early = 0.004 / beat_s;
+    if (g_crash_at >= 0 && now_b >= g_crash_at - early) {
+        const auto it = g_inst.find("C");
+        if (it != g_inst.end()) h2_floats("/Hydrogen/NOTE_ON", (float)(36 + it->second), 1.0f);
+        g_crash_at = -1;
+    }
+    if (g_drum_on_at >= 0 && now_b >= g_drum_on_at - early) {
+        h2_send("/Hydrogen/UNMUTE", nullptr, nullptr);
+        g_drum_off = false;
+        g_drum_on_at = -1;
+        g_refresh_now = true;
+        paint_page();                                  // bouton Batterie : de nouveau vert
+    }
 }
 
 std::string seq_change(int part, int var, bool transition)
@@ -2429,6 +2581,7 @@ void drum_poll(pb_ctl *k)
     bpm_steps(k);
     tap_finish();
     seq_tick();
+    drum_extras_tick();
     /* Listes Part et Variation de PiPedal : suivre le séquenceur (websocket). */
     if (g_seq.active) {
         const uint32_t pu = g_song.parts.empty() ? 0u : [&]() -> uint32_t {
@@ -2726,6 +2879,7 @@ std::string open_drum_song(const std::string &path, int groove)
     sl_drain(0.2, [](const OscMsg &) { return false; });
     const double t0 = now_s();
     h2_string("/Hydrogen/OPEN_SONG", path);
+    drum_extras_reset();                               // le morceau ouvert remet son et instruments
     read_pattern_sizes(path);
     remember_drum_song(path);
     g_drum_song = path;
@@ -3035,7 +3189,8 @@ void paint_page()
     pb_ctl *k = g_ctl.load(std::memory_order_acquire);
     if (g_cap_page == 1) {                             // DRUM
         const uint32_t c[10] = {g_h2_metro == 1 ? C_GREEN : C_WHITE, C_YELLOW, C_YELLOW, C_DIM, C_DIM,
-                                C_ORANGE, C_CYAN, C_CYAN, C_GREEN, C_DGREEN};
+                                C_ORANGE, g_light ? C_WHITE : C_CYAN, C_CYAN, C_GREEN,
+                                g_drum_off ? C_RED : C_DGREEN};   // Var ◀ blanc : légère ; rouge : coupée
         for (int i = 0; i < 10; i++) cap_led(i + 1, c[i]);
     } else if (g_cap_page == 2) {                      // BROWSE
         const uint32_t c[10] = {C_YELLOW, C_YELLOW, C_ORANGE, C_ORANGE, g_h2_metro == 1 ? C_GREEN : C_RED,
@@ -3127,20 +3282,32 @@ void drum_key(pb_ctl *k, int key, int when)
         if (when == 2) cap_page(0);
         break;
     case 4: if (when == 0) cap_page(3); break;         // → Parts
-    case 5: if (when == 0) act(PB_DBTN_FILL); break;   // Fill (long : Crash, à venir)
-    case 6: if (when == 0) act(PB_DBTN_PREV); break;   // Var ◀ (long : Batterie légère, à venir)
-    case 7: if (when == 0) act(PB_DBTN_NEXT); break;   // Var ▶ (long : Fill long, à venir)
+    case 5:                                            // Fill (long : Crash sur le prochain 1)
+        if (when == 1) act(PB_DBTN_FILL);
+        if (when == 2) { say("Captain DRUM : %s", drum_crash().c_str()); g_refresh_now = true; }
+        break;
+    case 6:                                            // Var ◀ (long : Batterie légère)
+        if (when == 1) act(PB_DBTN_PREV);
+        if (when == 2) { say("Captain DRUM : %s", drum_light().c_str()); paint_page(); }
+        break;
+    case 7:                                            // Var ▶ (long : Fill long)
+        if (when == 1) act(PB_DBTN_NEXT);
+        if (when == 2) { say("Captain DRUM : %s", seq_fill_long().c_str()); g_refresh_now = true; }
+        break;
     case 8:                                            // Part ◀ (long : Intro)
         if (when == 1) act(PB_DBTN_PART_PREV);
         if (when == 2) act(PB_DBTN_INTRO);
         break;
-    case 9: if (when == 0) say("Captain DRUM : Batterie on/off et Break pas encore faits"); break;
+    case 9:                                            // Batterie on/off (long : Break)
+        if (when == 1) { say("Captain DRUM : %s", drum_toggle().c_str()); paint_page(); }
+        if (when == 2) { say("Captain DRUM : %s", seq_break().c_str()); g_refresh_now = true; }
+        break;
     }
 }
 
 /* Touches qui ont une action longue (ou une répétition) : leur action courte
  * part au relâchement ; les autres agissent dès l'appui. */
-bool drum_waits(int key) { return key == 3 || key == 8; }
+bool drum_waits(int key) { return key == 3 || key >= 5; }
 
 void cap_key(pb_ctl *k, int page, int key, bool down)
 {

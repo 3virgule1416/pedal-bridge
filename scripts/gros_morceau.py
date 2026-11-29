@@ -179,6 +179,9 @@ def main():
     silence = len(all_pats)
     all_pats.append("<pattern>\n<name>Silence</name>\n<info></info>\n<category>DLS</category>\n"
                     "<size>192</size>\n<denominator>4</denominator>\n<noteList>\n</noteList>\n</pattern>")
+    silence3 = len(all_pats)                               # Break d'une chanson en 3/4
+    all_pats.append("<pattern>\n<name>Silence 3/4</name>\n<info></info>\n<category>DLS</category>\n"
+                    "<size>144</size>\n<denominator>4</denominator>\n<noteList>\n</noteList>\n</pattern>")
     # Coup final (End d'une chanson sans outro, après un fill) : grosse caisse et
     # crash(s) sur le 1, une mesure pour laisser sonner.
     ids = {name: i for i, name in rk.instruments(template)}
@@ -209,7 +212,16 @@ def main():
         for rel, e in index.items():
             f.write(f"{e['first']}\t{e['count']}\t{rel}\n")
         f.write(f"{silence}\t1\t@silence\n")
+        f.write(f"{silence3}\t1\t@silence3\n")
         f.write(f"{final}\t1\t@final\n")
+        # Instruments par rôle (numéro dans la liste d'Hydrogen, à partir de 0) :
+        # Crash (NOTE_ON), Batterie légère (grosse caisse et caisse claire coupées).
+        # Position dans la liste (pas l'id : NOTE_ON et STRIP_MUTE_TOGGLE comptent les positions).
+        pos = {name: p for p, (_, name) in enumerate(rk.instruments(template))}
+        for role in ("K", "S", "R", "C"):
+            inst = next((pos[n] for n in roles.get(role, []) if n in pos), None)
+            if inst is not None:
+                f.write(f"{inst}\t0\t@inst:{role}\n")
     # Structure des parties, pour le pont : « chemin<TAB>clé<TAB>1,2,3 ».
     with open(out_path + ".parts.txt", "w", encoding="utf-8", newline="\n") as f:
         for rel, e in index.items():
