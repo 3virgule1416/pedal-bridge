@@ -2991,6 +2991,12 @@ enum : uint32_t {
     C_CYAN = 0x00C0FF, C_GREEN = 0x00FF00, C_DGREEN = 0x004000, C_RED = 0xFF0000, C_BLUE = 0x0040FF,
 };
 
+int g_beat_flash = 0;                              // battement du tempo : 0 entre les temps, 1 temps, 2 le 1
+
+/* Bouton qui bat le tempo (Tap sur DRUM, → DRUM sur LOOP) : couleur pâle
+ * entre les temps, pleine à chaque temps, rouge sur le 1. */
+uint32_t beat_color(uint32_t base);
+
 /* Une touche (1 à 10) : ses 3 DEL de la même couleur (SysEx du Captain,
  * composantes divisées par 2). */
 void cap_led3(int key, uint32_t c1, uint32_t c2, uint32_t c3)   // les 3 DEL d'une touche
@@ -3190,7 +3196,7 @@ void paint_page()
 {
     pb_ctl *k = g_ctl.load(std::memory_order_acquire);
     if (g_cap_page == 1) {                             // DRUM
-        const uint32_t c[10] = {g_h2_metro == 1 ? C_GREEN : C_WHITE, C_YELLOW, C_YELLOW, C_DIM, C_DIM,
+        const uint32_t c[10] = {beat_color(g_h2_metro == 1 ? C_GREEN : C_WHITE), C_YELLOW, C_YELLOW, C_DIM, C_DIM,
                                 C_ORANGE, g_light ? C_WHITE : C_CYAN, C_CYAN, C_GREEN,
                                 g_drum_off ? C_RED : C_DGREEN};   // Var ◀ blanc : légère ; rouge : coupée
         for (int i = 0; i < 10; i++) cap_led(i + 1, c[i]);
@@ -3440,7 +3446,7 @@ void paint_loop_page()
     cap_led(2, C_DIM);                                 // Loop ▶
     cap_led(3, scale(C_RED, 0.15));                    // Effacer
     cap_led(4, C_OFF);                                 // → SAVES (à venir)
-    cap_led(5, C_DIM);                                 // → DRUM
+    cap_led(5, beat_color(C_WHITE));                   // → DRUM, bat le tempo
     cap_led(6, rec);
     cap_led(7, play);
     cap_led(8, C_DIM);                                 // Undo
@@ -3457,6 +3463,33 @@ int loop_page_sig()
     for (const Loop &L : g_loops) with += L.len > 0;
     const int blink = st == PB_LS_WAIT && std::fmod(now_s(), 0.5) < 0.25;
     return st | blink << 4 | (with > 0) << 5 | g_loops_off << 6 | g_drum_off << 7 | g_sel << 8;
+}
+
+uint32_t beat_color(uint32_t base)
+{
+    return g_beat_flash == 2 ? C_RED : g_beat_flash == 1 ? base : scale(base, 0.15);
+}
+
+/* Où en est le tempo : 1 au début d'un temps (80 ms), 2 au début d'une mesure.
+ * En jouant : le transport ; à l'arrêt : le tempo réglé, sur l'horloge (pour
+ * le voir avant de jouer ou de taper). */
+int beat_flash_now()
+{
+    double now_b, bpb, beat_s;
+    const bool bbt = transport_beats(now_b, bpb, beat_s);
+    if (!bbt || !transport_rolling()) {
+        static double tempo = 0, next_ask = 0;         // secours : pb_timebase, une fois par seconde
+        if (bbt) tempo = 60.0 / beat_s;
+        else if (now_s() >= next_ask) { next_ask = now_s() + 1.0; tempo = get_tempo(); }
+        if (tempo < 20) return 0;
+        beat_s = 60.0 / tempo;
+        now_b = now_s() / beat_s;
+        bpb = 0;                                       // à l'arrêt : pas de 1
+    }
+    const double beat = std::floor(now_b + 1e-9);
+    if ((now_b - beat) * beat_s >= 0.08) return 0;
+    const int bar = bpb >= 1 ? (int)std::lround(bpb) : 0;
+    return bar && (long long)beat % bar == 0 ? 2 : 1;
 }
 
 void cap_key(pb_ctl *k, int page, int key, bool down)
@@ -3536,6 +3569,14 @@ void cap_tick(pb_ctl *k)
         now_s() - g_held.t >= LONG_S) {                // page LOOP : action longue dès 0,5 s
         g_held.long_done = true;
         loop_key(k, g_held.key, 2);
+    }
+    if (g_cap_page == 1 || g_cap_page == 4) {          // bouton qui bat le tempo (Tap, → DRUM)
+        const int f = beat_flash_now();
+        if (f != g_beat_flash) {
+            g_beat_flash = f;
+            if (g_cap_page == 1) cap_led(1, beat_color(g_h2_metro == 1 ? C_GREEN : C_WHITE));
+            else cap_led(5, beat_color(C_WHITE));
+        }
     }
     if (g_cap_page == 4) {                             // état des boucles, clignotement de l'attente
         static int sig_seen = -1;
