@@ -610,8 +610,9 @@ Waveshare 2,42 po, SSD1309, 128 × 64, en SPI.
 
 État (2026-11-28) : **fait**. Testé sur de vrais démarrages : fenêtre START
 (ping, 5 s après le démarrage, 18 s), verrouiller puis déverrouiller la carte
-depuis START. Pas encore vu sur un vrai démarrage : **PiPedal seul** et le
-**hotspot** (seuls leurs choix ont été lus), et le Captain laissé sur START
+depuis START, **PiPedal seul** (pas de session, A et B à PiPedal, DEL de
+PEDAL peintes par `pb_leds`). Pas encore vu sur un vrai démarrage : le
+**hotspot** (seul son choix a été lu) et le Captain laissé sur START
 jusqu'au redémarrage (vu à la main seulement).
 
 Trois options **indépendantes**, choisies au Captain dans la fenêtre de 18 s au
@@ -702,8 +703,7 @@ ou le gardien la remettent de toute façon).
 
 ## 12. Suite
 
-1. Démarrage (§11 bis) : essayer sur de vrais démarrages **PiPedal seul** et
-   le **hotspot**.
+1. Démarrage (§11 bis) : essayer le **hotspot** sur un vrai démarrage.
 2. **Fonctions de batterie restantes** (§7.7) : Batterie on/off, Break,
    Crash, Batterie légère, Fill long.
 3. **Page LOOPER** du Captain.
