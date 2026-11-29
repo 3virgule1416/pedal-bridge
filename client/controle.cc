@@ -246,6 +246,8 @@ void sl_refresh()
     if ((int)g_loops.size() != n) {
         g_loops.assign(n, Loop{});
         say("SooperLooper : %d boucles", n);
+        for (int i = 0; i < n; i++)                    // superposition calée sur le tour, comme Rec
+            sl_send("/sl/" + std::to_string(i) + "/set", {"overdub_quantized"}, {1.0f});
         restore = true;
     }
     bool changed = false;
