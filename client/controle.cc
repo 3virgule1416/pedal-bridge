@@ -3454,6 +3454,7 @@ std::string loop_rec()
         return "enregistrement dès la mesure 1" + n + " ; " + play_from_start();
     }
     if (g_dub_loop == g_sel) { g_dub_loop = -1; return "superposition annulée" + n; }   // 2e appui pendant l'attente
+    if (!transport_rolling()) return "à l'arrêt : lance la lecture (A) d'abord" + n;     // pas de superposition dans le vide
     double now_b, bpb, beat_s;
     if (transport_rolling() && transport_beats(now_b, bpb, beat_s) && g_sel_phase_ok && g_sel_loop_beats >= 1) {
         /* Au prochain début de la boucle (au moins 50 ms plus tard). */
