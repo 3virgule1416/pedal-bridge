@@ -97,6 +97,7 @@ struct Loop {
     uint32_t norm_d = 0;    // délai appliqué à la normalisation (pour information)
     uint32_t rec_d = 0;     // délai du trajet au moment de l'enregistrement
     bool keep_muted = false; // muette au dernier Stop : le reste au prochain Play
+    bool waiting = false;    // SooperLooper attend le tour (superposition calée : l'état ne change pas)
     int layers = 0;          // couches : 1 = la prise de départ, +1 par superposition
     int redo = 0;            // couches annulées qu'on peut refaire
 };
@@ -254,6 +255,7 @@ void sl_refresh()
     for (int i = 0; i < n; i++) {
         sl_send("/sl/" + std::to_string(i) + "/get", {"loop_len", g_reply_url, "/l"});
         sl_send("/sl/" + std::to_string(i) + "/get", {"state", g_reply_url, "/l"});
+        sl_send("/sl/" + std::to_string(i) + "/get", {"waiting", g_reply_url, "/l"});
     }
     int seen = 0;
     sl_drain(0.3, [&](const OscMsg &m) {
@@ -268,6 +270,8 @@ void sl_refresh()
                 if (L.len <= 0) { L.layers = 1; L.redo = 0; }               // prise de départ
                 L.len = len;
             }
+        } else if (m.args[1].s == "waiting") {
+            L.waiting = m.args[2].f > 0.5f;
         } else if (m.args[1].s == "state") {
             L.state = (int)lrintf(m.args[2].f);
             if (L.state == SL_RECORD) {
@@ -279,7 +283,7 @@ void sl_refresh()
                 if (d) L.rec_d = d;
             }
         }
-        return ++seen >= 2 * n;
+        return ++seen >= 3 * n;
     });
     if (restore) restore_state();
     if (changed) save_state();
@@ -807,7 +811,7 @@ std::string play_from_start(bool drums_only = false)
  * 10 muet, 12 une fois, 14 pause, 20 arrêt muet. */
 uint8_t map_state(const Loop &L)
 {
-    if (L.state == 1 || L.state == 3) return PB_LS_WAIT;
+    if (L.state == 1 || L.state == 3 || L.waiting) return PB_LS_WAIT;
     if (L.state == SL_RECORD) return PB_LS_RECORD;
     if (L.len <= 0) return PB_LS_EMPTY;
     switch (L.state) {
