@@ -373,9 +373,20 @@ qui suit sa page de départ).
   partie s'arrête, celle de la nouvelle **repart à son début** (trigger de
   SooperLooper) ; partie sans boucle : batterie seule. Verse 1 et Verse 2
   partagent la même boucle.
-- **Rec** : part au prochain 1 ; 2e appui : fin à la fin de la phrase en cours
-  (longueur = multiple de la phrase de la batterie) ; appui pendant l'attente :
-  annule. Rec à l'arrêt : lance la batterie et enregistre dès la 1re mesure.
+- **Rec** (boucle vide) : part au début du prochain tour (SooperLooper :
+  quantize = cycle, round ; le tour = la phrase de la batterie) ; 2e appui :
+  fin à la fin du tour en cours ; appui pendant l'attente : annule. Rec à
+  l'arrêt : un tour de décompte (clic, sans batterie), puis la batterie et
+  l'enregistrement partent ensemble.
+- **Superposition** (boucle pleine) : **le pont la cale sur le début de la
+  boucle** (il lit `loop_pos` de la boucle choisie et envoie `overdub` pile au
+  début ; `overdub_quantized` = 0). Le calage « loop » de SooperLooper ne
+  marche pas en synchro JACK : il démarre à la mesure suivante (mesuré le
+  2026-11-29). L'attente se voit (`waiting`, ou l'attente du pont).
+- **Undo** ne descend pas sous la prise de départ (couches comptées par le
+  pont) ; Clear pour l'effacer.
+- Bouton 5 : rouge au début de la boucle choisie (sans boucle : du tour),
+  orange sur le dernier temps.
 - Pendant un fill la boucle continue ; pendant une transition, l'ancienne
   finit la mesure du fill. Intro et outro : pas de boucle par défaut.
 - Couleurs : vide pâle, en attente du 1 orange clignotant, enregistrement

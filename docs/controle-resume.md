@@ -47,10 +47,14 @@ Tes liaisons dans PiPedal (CC 1 à 10, canal 1). Les DEL suivent PiPedal :
 | **Haut** | « Loop< » boucle ◀ | « Loop> » boucle ▶ | « Clear » *(long : la boucle ; très long : toutes)* | « Saves » *(à venir)* | « Drum » → DRUM |
 | **Bas** | « Rec » Rec / Dub | « Play » Play / Mute | « Undo » *(long : Redo)* | « Fill » *(long : Break)* | « Loops » boucles on/off *(long : batterie on/off)* |
 
-- **Rec** : sur une boucle vide, enregistre à partir du prochain tour (le tour
-  = la phrase de la batterie) ; 2e appui : fin à la fin du tour en cours ;
-  appui pendant l'attente : annule. Sur une boucle pleine : superpose / fin
-  de superposition. À l'arrêt : lance la batterie et enregistre dès la mesure 1.
+- **Rec sur une boucle vide** : enregistre à partir du début du prochain tour
+  (le tour = la phrase de la batterie) ; 2e appui : fin à la fin du tour en
+  cours. **À l'arrêt** : un tour de décompte (clic du métronome, sans
+  batterie), puis la batterie et l'enregistrement partent ensemble.
+- **Rec sur une boucle pleine** : superposition, qui commence **au début de la
+  boucle** ; 2e appui : elle finit au début de la boucle. Le pont fait ce
+  calage lui-même.
+- **Appui pendant l'attente** (le 6 clignote) : annule.
 - **Undo** annule les superpositions, jamais la prise de départ (Clear pour
   l'effacer) ; Redo refait ce qu'Undo a annulé.
 - **Couleurs de Rec et Play** : vide rouge pâle · en attente orange
@@ -59,7 +63,9 @@ Tes liaisons dans PiPedal (CC 1 à 10, canal 1). Les DEL suivent PiPedal :
 - **« Loops »** : vert (boucles), bleu (coupées), gris (aucune) ; DEL du milieu
   rouge : batterie coupée.
 - **« Drum » bat le tempo** : pâle entre les temps, éclair blanc à chaque
-  temps, rouge sur le 1 (à l'arrêt : au tempo réglé, sans 1).
+  temps, **orange sur le dernier temps** (« appuie maintenant ») et **rouge au
+  début** de la boucle choisie (sans boucle : du tour). À l'arrêt : au tempo
+  réglé, sans rouge ni orange.
 
 ## DRUM (page 1) : la batterie
 
