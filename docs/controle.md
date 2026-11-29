@@ -324,8 +324,9 @@ URI `…/looper-mono`, `…/looper-stereo` (« DLS Looper », « DLS Looper St. 
 | 1 | `DRUM` | CC21 à CC30, canal 2, 127 / 0 | pont |
 | 2 | `BROWSE` | CC31 à CC40, canal 2 | pont |
 | 3 | `PARTS` | CC41 à CC50, canal 2 | pont |
-| 4 | `LOOP` (vide, à faire) | CC51 à CC60, canal 2 | pont (rien encore) |
+| 4 | `LOOP` (à faire, §7.2 bis) | CC51 à CC60, canal 2 | pont |
 | 5 | `START` | CC61 à CC70, canal 2 | `pb_demarrage` (fenêtre de démarrage) |
+| 6 | `SAVES` (à faire, §7.2 bis) | CC71 à CC80, canal 2 | pont |
 
 - Pages générées par `scripts/gen_captain.py` (`captain/pageN.txt`, fins de
   ligne Windows), à partir de l'en-tête de la page 0 du musicien ; à copier sur
@@ -338,6 +339,76 @@ URI `…/looper-mono`, `…/looper-stereo` (« DLS Looper », « DLS Looper St. 
   **dès l'appui** ; une touche avec action longue fait l'action courte **au
   relâchement** et la longue **dès 0,5 s** de maintien.
 - Commande du pont `captain page N` (aussi utilisée par les touches → Browse…).
+
+### 7.2 bis Plan des pages (décidé le 2026-11-29, à faire)
+
+**Navigation.** B long fait le tour des pages principales :
+**PEDAL → LOOP → DRUM → PEDAL**. Les pages « à côté » (SAVES depuis LOOP,
+BROWSE et PARTS depuis DRUM) s'ouvrent par un bouton et se quittent par
+**EXIT** : retour à la page d'où l'on vient (le pont retient le chemin).
+Le **bouton 5** (haut droite) est le bouton de navigation de chaque page :
+
+| Page | Bouton 5 |
+|---|---|
+| PEDAL | au musicien (PiPedal) |
+| LOOP | → DRUM |
+| DRUM | EXIT (retour à LOOP) |
+| BROWSE, PARTS | EXIT (retour à DRUM) |
+| SAVES | EXIT (retour à LOOP) |
+
+A et B : sur PEDAL, preset − / + ; partout ailleurs, A Play / Stop (long :
+End), B Part ▶ ; B long : page suivante du tour (d'une page à côté : celle
+qui suit sa page de départ).
+
+**LOOP** (page 4, la page de jeu : on peut y faire toute la chanson)
+
+| | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| **Haut** | Part ◀ | Part ▶ | Effacer *(long ; très long : tout)* | → SAVES | → DRUM |
+| **Bas** | **Rec / Dub** | **Play / Mute** | **Undo** *(long : Redo)* | **Fill** *(long : Break)* | **Boucles on/off** *(long : Batterie on/off)* |
+
+- **Une boucle par partie** de la batterie (Intro, Verse, Pre-Chorus, Chorus,
+  Bridge, Outro ; 2 boucles libres, dont une « globale » par-dessus toutes
+  les parties). Changer de partie : au prochain 1, la boucle de l'ancienne
+  partie s'arrête, celle de la nouvelle **repart à son début** (trigger de
+  SooperLooper) ; partie sans boucle : batterie seule. Verse 1 et Verse 2
+  partagent la même boucle.
+- **Rec** : part au prochain 1 ; 2e appui : fin à la fin de la phrase en cours
+  (longueur = multiple de la phrase de la batterie) ; appui pendant l'attente :
+  annule. Rec à l'arrêt : lance la batterie et enregistre dès la 1re mesure.
+- Pendant un fill la boucle continue ; pendant une transition, l'ancienne
+  finit la mesure du fill. Intro et outro : pas de boucle par défaut.
+- Couleurs : vide pâle, en attente du 1 orange clignotant, enregistrement
+  rouge, superposition jaune, lecture vert, muette bleu.
+- Étape 1 : boutons 1 et 2 = Boucle ◀ ▶ (choix à la main) ; étape 2 : la
+  boucle suit la partie.
+
+**DRUM** (page 1) : bouton 4 = → Browse *(long : → Parts)* ; bouton 5 =
+EXIT ; le reste ne change pas (§7.4).
+
+**BROWSE** (page 2) : bouton 5 = EXIT ; Metronome passe au bouton 10 (à la
+place de → Parts).
+
+**PARTS** (page 3) : haut = Intro, Verse, Pre-Chorus, Chorus, EXIT ; bas =
+Bridge, Outro, AutoFill, Back, Next.
+
+**SAVES** (page 6, après le lien boucle ↔ partie)
+
+| | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| **Haut** | Morceau ◀ *(long : chanson ◀)* | Morceau ▶ *(long : chanson ▶)* | Charger *(long)* | Nouveau *(long)* | EXIT |
+| **Bas** | Sauver | Écraser *(long)* | Écouter | — | Effacer *(très long)* |
+
+- Un **morceau** = la batterie (chanson, kit, tempo, variations, intro,
+  outro) + les boucles et la partie de chacune ; plusieurs par chanson ;
+  chargé à l'arrêt, prêt à jouer. Nom affiché dans PiPedal (DLS Looper),
+  noms automatiques au pied (« Rock 3 »).
+- Carte verrouillée : rien n'est gardé au redémarrage ; à décider : refuser
+  de sauver (bouton rouge) et/ou sauver sur une clé USB.
+- Remplace `save` / `load` du pont (qui recopient tout le morceau Hydrogen).
+
+À décider : le Break coupe-t-il aussi les boucles ? Que deviennent les
+boucles en changeant de chanson (avant SAVES) ?
 
 ### 7.3 Double switch (A, B)
 
