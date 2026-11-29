@@ -711,6 +711,7 @@ void seq_display(uint32_t &part, uint32_t &var);
 void browse_display(uint32_t &style, uint32_t &type);
 void browse_check(const std::string &songs);
 void cap_page(int page);                           // routeur MIDI : page du Captain (plus bas)
+void nav_exit();                                   // EXIT : retour à la page de départ
 extern bool g_start_plain;
 extern int g_cap_page, g_psel;
 std::string parts_play();
@@ -1663,6 +1664,7 @@ std::string seq_fill()
 
 /* --- Batterie on/off, Break, Crash, Batterie légère, Fill long (§7.7) --- */
 void paint_page();
+void paint_loop_page();
 bool g_drum_off = false;                           // batterie coupée (MUTE d'Hydrogen)
 double g_drum_on_at = -1;                          // remise du son demandée : sur ce temps (barre)
 double g_crash_at = -1;                            // crash demandée : sur ce temps (barre)
@@ -2986,7 +2988,7 @@ int g_cap_page = -1;                               // page affichée (-1 : incon
 /* Couleurs des DEL : ici seulement (les pages n'en ont pas). RVB 8 bits. */
 enum : uint32_t {
     C_OFF = 0x000000, C_WHITE = 0xFFFFFF, C_DIM = 0x101010, C_YELLOW = 0xFFC000, C_ORANGE = 0xFF5000,
-    C_CYAN = 0x00C0FF, C_GREEN = 0x00FF00, C_DGREEN = 0x004000, C_RED = 0xFF0000,
+    C_CYAN = 0x00C0FF, C_GREEN = 0x00FF00, C_DGREEN = 0x004000, C_RED = 0xFF0000, C_BLUE = 0x0040FF,
 };
 
 /* Une touche (1 à 10) : ses 3 DEL de la même couleur (SysEx du Captain,
@@ -3193,12 +3195,14 @@ void paint_page()
                                 g_drum_off ? C_RED : C_DGREEN};   // Var ◀ blanc : légère ; rouge : coupée
         for (int i = 0; i < 10; i++) cap_led(i + 1, c[i]);
     } else if (g_cap_page == 2) {                      // BROWSE
-        const uint32_t c[10] = {C_YELLOW, C_YELLOW, C_ORANGE, C_ORANGE, g_h2_metro == 1 ? C_GREEN : C_RED,
-                                C_CYAN, C_CYAN, C_GREEN, C_GREEN, C_DIM};
+        const uint32_t c[10] = {C_YELLOW, C_YELLOW, C_ORANGE, C_ORANGE, C_DIM,
+                                C_CYAN, C_CYAN, C_GREEN, C_GREEN, g_h2_metro == 1 ? C_GREEN : C_RED};
         for (int i = 0; i < 10; i++) cap_led(i + 1, c[i]);
+    } else if (g_cap_page == 4) {                      // LOOP
+        paint_loop_page();
     } else if (g_cap_page == 3) {                      // PARTS
         for (int sel : {0, 1, 2, 3, 4, 7}) {
-            const int key = sel == 7 ? 7 : sel;
+            const int key = sel <= 3 ? sel : sel == 4 ? 5 : 6;   // Bridge et Outro : en bas
             bool off, present = true;
             if (sel == 0) off = g_intro_choice <= 1;
             else if (sel == 7) off = outro_count() < 1;
@@ -3216,11 +3220,11 @@ void paint_page()
             cap_led(key + 1, !present ? C_OFF : chosen ? PART_COLOR[sel] : scale(PART_COLOR[sel], PALE));
         }
         const uint32_t sc = g_psel >= 0 ? PART_COLOR[g_psel] : C_DIM;
-        cap_led(6, sc);                                // Back
-        cap_led(7, sc);                                // Next
+        cap_led(9, sc);                                // Back
+        cap_led(10, sc);                               // Next
         const bool fill_on = k && !PB_LOAD_RLX(&k->drum_nofill);
-        cap_led(9, fill_on ? C_GREEN : C_RED);         // AutoFill
-        cap_led(10, C_DIM);                            // → Browse
+        cap_led(8, fill_on ? C_GREEN : C_RED);         // AutoFill
+        cap_led(5, C_DIM);                             // EXIT
     }
 }
 
@@ -3277,11 +3281,11 @@ void drum_key(pb_ctl *k, int key, int when)
     case 1: case 2:                                    // BPM − / BPM + : un pas, puis répétition
         if (when == 0 || when == 3) { g_bpm_delta += key == 2 ? 1 : -1; g_bpm_step_t = now_s(); }
         break;
-    case 3:                                            // → Browse (long, provisoire : retour à PEDAL)
+    case 3:                                            // → Browse (long : → Parts)
         if (when == 1) cap_page(2);
-        if (when == 2) cap_page(0);
+        if (when == 2) cap_page(3);
         break;
-    case 4: if (when == 0) cap_page(3); break;         // → Parts
+    case 4: if (when == 0) nav_exit(); break;          // EXIT : retour à LOOP
     case 5:                                            // Fill (long : Crash sur le prochain 1)
         if (when == 1) act(PB_DBTN_FILL);
         if (when == 2) { say("Captain DRUM : %s", drum_crash().c_str()); g_refresh_now = true; }
@@ -3309,6 +3313,152 @@ void drum_key(pb_ctl *k, int key, int when)
  * part au relâchement ; les autres agissent dès l'appui. */
 bool drum_waits(int key) { return key == 3 || key >= 5; }
 
+
+/* --- Page LOOP (docs/controle.md, §7.2 bis ; étape 1 : boucle choisie à la
+ * main avec Loop ◀ ▶). SooperLooper : quantize = cycle, round : Rec part au
+ * début du prochain tour (= la phrase de la batterie) et le 2e appui finit
+ * à la fin du tour en cours. --- */
+bool g_loops_off = false;                          // Boucles on/off : toutes muettes
+
+std::string loop_rec()
+{
+    if (!g_sl_ok || g_sel < 0 || g_sel >= (int)g_loops.size()) return "erreur : SooperLooper ne répond pas";
+    const Loop &L = g_loops[g_sel];
+    const std::string hit = "/sl/" + std::to_string(g_sel) + "/hit";
+    const std::string n = " (boucle " + std::to_string(g_sel + 1) + ")";
+    if (L.state == 1) { sl_send(hit, {"undo_all"}); return "enregistrement annulé" + n; }     // en attente du départ
+    if (L.state == SL_RECORD || L.state == 3) { sl_send(hit, {"record"}); return "fin à la fin du tour" + n; }
+    if (L.len <= 0) {
+        sl_send(hit, {"record"});                      // armé, puis la batterie démarre : part sur la mesure 1
+        const std::string play = transport_rolling() ? "" : " ; " + play_from_start();
+        return "enregistrement au prochain tour" + n + play;
+    }
+    sl_send(hit, {"overdub"});
+    return (L.state == 5 ? "fin de superposition" : "superposition") + n;
+}
+
+std::string loops_toggle()
+{
+    if (!g_sl_ok) return "erreur : SooperLooper ne répond pas";
+    int n = 0;
+    for (const Loop &L : g_loops) n += L.len > 0;
+    if (!n) { g_loops_off = false; return "aucune boucle"; }
+    g_loops_off = !g_loops_off;
+    const bool rolling = transport_rolling();
+    for (size_t i = 0; i < g_loops.size(); i++) {
+        if (g_loops[i].len <= 0) continue;
+        g_loops[i].keep_muted = g_loops_off;           // à l'arrêt : appliqué au prochain Play
+        if (rolling) sl_send("/sl/" + std::to_string(i) + "/hit", {g_loops_off ? "mute_on" : "mute_off"});
+    }
+    publish_states();
+    return g_loops_off ? "boucles coupées" : "boucles remises";
+}
+
+std::string loops_clear_all()
+{
+    if (!g_sl_ok) return "erreur : SooperLooper ne répond pas";
+    for (size_t i = 0; i < g_loops.size(); i++)
+        if (g_loops[i].len > 0 || g_loops[i].state == 1) sl_send("/sl/" + std::to_string(i) + "/hit", {"undo_all"});
+    g_loops_off = false;
+    return "toutes les boucles effacées";
+}
+
+/* when : 0 appui, 1 relâchement court, 2 appui long atteint, 4 relâché après un appui très long. */
+void loop_key(pb_ctl *k, int key, int when)
+{
+    std::string r;
+    const int n = g_loops.empty() ? (int)PB_CTL_LOOPS : (int)g_loops.size();
+    switch (key) {
+    case 0: case 1:                                    // Loop ◀ ▶
+        if (when == 0) {
+            select_loop((uint32_t)((g_sel + (key ? 1 : n - 1)) % n + 1));
+            r = "boucle " + std::to_string(g_sel + 1);
+        }
+        break;
+    case 2:                                            // Effacer (long : la boucle ; très long : toutes)
+        if (when == 2) r = looper_button(PB_BTN_CLEAR);
+        if (when == 4) r = loops_clear_all();
+        break;
+    case 3: if (when == 0) r = "page SAVES : à venir"; break;
+    case 4: if (when == 0) cap_page(1); break;         // → DRUM
+    case 5: if (when == 0) r = loop_rec(); break;      // Rec / Dub
+    case 6: if (when == 0) r = looper_button(PB_BTN_MUTE); break;   // Play / Mute
+    case 7:                                            // Undo (long : Redo)
+        if (when == 1) r = looper_button(PB_BTN_UNDO);
+        if (when == 2) r = looper_button(PB_BTN_REDO);
+        break;
+    case 8:                                            // Fill (long : Break)
+        if (when == 1) r = drum_button(k, PB_DBTN_FILL);
+        if (when == 2) r = seq_break();
+        break;
+    case 9:                                            // Boucles on/off (long : Batterie on/off)
+        if (when == 1) r = loops_toggle();
+        if (when == 2) r = drum_toggle();
+        break;
+    }
+    if (!r.empty()) say("Captain LOOP : %s", r.c_str());
+    g_refresh_now = true;
+    if (g_cap_page == 4) paint_page();
+}
+
+bool loop_waits(int key) { return key == 2 || key >= 7; }   // touches avec action longue
+
+void loop_page_key(pb_ctl *k, int key, bool down)
+{
+    if (down) {
+        g_held = {4, key, now_s(), 0, false};
+        if (!loop_waits(key)) loop_key(k, key, 0);
+    } else if (g_held.page == 4 && g_held.key == key) {
+        if (key == 2) {                                // Effacer : très long au relâchement (long : fait à 0,5 s)
+            if (now_s() - g_held.t >= VERY_LONG_S) loop_key(k, key, 4);
+        } else if (!g_held.long_done) loop_key(k, key, 1);
+        g_held = Held();
+    }
+}
+
+/* DEL de la page LOOP : Rec / Dub et Play / Mute selon l'état de la boucle choisie. */
+void paint_loop_page()
+{
+    const bool ok = g_sl_ok && g_sel >= 0 && g_sel < (int)g_loops.size();
+    const uint8_t st = ok ? map_state(g_loops[g_sel]) : (uint8_t)PB_LS_OFFLINE;
+    const bool blink = std::fmod(now_s(), 0.5) < 0.25;
+    uint32_t rec = C_OFF, play = C_OFF;
+    switch (st) {
+    case PB_LS_EMPTY:   rec = scale(C_RED, 0.15); break;
+    case PB_LS_WAIT:    rec = blink ? C_ORANGE : C_OFF; break;
+    case PB_LS_RECORD:  rec = C_RED; break;
+    case PB_LS_OVERDUB: rec = C_YELLOW; play = C_GREEN; break;
+    case PB_LS_PLAY:    rec = scale(C_YELLOW, 0.15); play = C_GREEN; break;
+    case PB_LS_MUTE:    rec = scale(C_YELLOW, 0.15); play = C_BLUE; break;
+    case PB_LS_PAUSE:   rec = scale(C_YELLOW, 0.15); play = scale(C_GREEN, 0.15); break;
+    default: break;
+    }
+    int with = 0;
+    for (const Loop &L : g_loops) with += L.len > 0;
+    const uint32_t loops = !with ? C_DIM : g_loops_off ? C_BLUE : C_GREEN;
+    cap_led(1, C_DIM);                                 // Loop ◀
+    cap_led(2, C_DIM);                                 // Loop ▶
+    cap_led(3, scale(C_RED, 0.15));                    // Effacer
+    cap_led(4, C_OFF);                                 // → SAVES (à venir)
+    cap_led(5, C_DIM);                                 // → DRUM
+    cap_led(6, rec);
+    cap_led(7, play);
+    cap_led(8, C_DIM);                                 // Undo
+    cap_led(9, C_ORANGE);                              // Fill
+    cap_led3(10, loops, g_drum_off ? C_RED : loops, loops);   // DEL du milieu rouge : batterie coupée
+}
+
+/* Signature de ce que montre la page LOOP (pour ne repeindre qu'au changement). */
+int loop_page_sig()
+{
+    const bool ok = g_sl_ok && g_sel >= 0 && g_sel < (int)g_loops.size();
+    const int st = ok ? (int)map_state(g_loops[g_sel]) : (int)PB_LS_OFFLINE;
+    int with = 0;
+    for (const Loop &L : g_loops) with += L.len > 0;
+    const int blink = st == PB_LS_WAIT && std::fmod(now_s(), 0.5) < 0.25;
+    return st | blink << 4 | (with > 0) << 5 | g_loops_off << 6 | g_drum_off << 7 | g_sel << 8;
+}
+
 void cap_key(pb_ctl *k, int page, int key, bool down)
 {
     if (page == 1) {
@@ -3319,12 +3469,10 @@ void cap_key(pb_ctl *k, int page, int key, bool down)
             if (drum_waits(key) && !g_held.long_done) drum_key(k, key, 1);
             g_held = Held();
         }
-    } else if ((page == 2 || page == 3) && key == 9) { // dernière touche : court -> l'autre page, tenu -> DRUM
-        if (down) g_held = {page, key, now_s(), 0, false};
-        else if (g_held.page == page && g_held.key == key) {
-            cap_page(now_s() - g_held.t >= LONG_S ? 1 : (page == 2 ? 3 : 2));
-            g_held = Held();
-        }
+    } else if ((page == 2 || page == 3) && key == 4) { // EXIT : retour à DRUM
+        if (down) nav_exit();
+    } else if (page == 4) {
+        loop_page_key(k, key, down);
     } else if (page == 2 && (key == 0 || key == 1)) { // Style ◀ ▶ : court -> style, tenu -> Kit ◀ ▶
         if (down) g_held = {page, key, now_s(), 0, false};
         else if (g_held.page == page && g_held.key == key) {
@@ -3337,7 +3485,7 @@ void cap_key(pb_ctl *k, int page, int key, bool down)
         switch (key) {
         case 2: r = browse(k, 1, -1); break;           // Type ◀
         case 3: r = browse(k, 1, +1); break;           // Type ▶
-        case 4: r = set_metronome(g_h2_metro != 1); break;
+        case 9: r = set_metronome(g_h2_metro != 1); break;
         case 5: r = browse(k, 2, -1); break;           // Beat ◀
         case 6: r = browse(k, 2, +1); break;           // Beat ▶
         case 7: r = demo_jump(-1); break;              // Part ◀ (démo : toute la chanson)
@@ -3347,13 +3495,15 @@ void cap_key(pb_ctl *k, int page, int key, bool down)
         g_refresh_now = true;
     } else if (page == 3 && down) {                    // PARTS
         std::string r;
-        if (key <= 4 || key == 7) {                    // Intro, parties, Outro : sélection + audition
-            const int sel = key;
+        /* Touches : Intro, Verse, Pre-Chorus, Chorus, EXIT / Bridge, Outro,
+         * AutoFill, Back, Next. sel : 0 Intro, 1 à 4 parties, 7 Outro. */
+        const int sel = key <= 3 ? key : key == 5 ? 4 : key == 6 ? 7 : -1;
+        if (sel >= 0) {                                // Intro, parties, Outro : sélection + audition
             if (sel >= 1 && sel <= 4 && part_idx(sel) < 0) r = std::string(PART_UI[sel - 1]) + " absent de cette chanson";
             else { g_psel = sel; r = aud_play(); }
-        } else if (key == 5 || key == 6) {             // Back / Next
-            r = g_psel < 0 ? "rien de sélectionné" : aud_step(key == 5 ? -1 : +1);
-        } else if (key == 8) {                         // AutoFill
+        } else if (key == 8 || key == 9) {             // Back / Next
+            r = g_psel < 0 ? "rien de sélectionné" : aud_step(key == 8 ? -1 : +1);
+        } else if (key == 7) {                         // AutoFill
             const bool on = !!PB_LOAD_RLX(&k->drum_nofill);   // éteint -> allumer
             g_ui_autofill = on ? 1 : 0;
             r = on ? "Auto Fill allumé" : "Auto Fill éteint";
@@ -3382,6 +3532,16 @@ void cap_tick(pb_ctl *k)
             g_held.next = now_s() + (held > 2.0 ? 0.04 : 0.12);
         }
     }
+    if (g_held.page == 4 && g_held.key >= 0 && loop_waits(g_held.key) && !g_held.long_done &&
+        now_s() - g_held.t >= LONG_S) {                // page LOOP : action longue dès 0,5 s
+        g_held.long_done = true;
+        loop_key(k, g_held.key, 2);
+    }
+    if (g_cap_page == 4) {                             // état des boucles, clignotement de l'attente
+        static int sig_seen = -1;
+        const int sig = loop_page_sig();
+        if (sig != sig_seen) { sig_seen = sig; paint_page(); }
+    }
     PB_STORE_RLX(&k->cap_page, (uint32_t)(g_cap_page + 1));   // pour pb_leds (DEL de la page PEDAL)
     if ((g_cap_page == 1 || g_cap_page == 2) && g_h2_metro != g_metro_seen) { g_metro_seen = g_h2_metro; paint_page(); }
     static uint32_t nofill_seen = 2;
@@ -3399,13 +3559,22 @@ void cap_tick(pb_ctl *k)
 const int AXE_A = 65, AXE_B = 67;
 struct AxeKey { bool down = false; double t = 0; bool long_done = false, done = false; } g_axe[2];
 
-bool drum_mode() { return g_cap_page >= 1 && g_cap_page <= 3; }
+bool drum_mode() { return g_cap_page >= 1 && g_cap_page <= 4; }
+
+/* Navigation (docs/controle.md, §7.2 bis). B long : PEDAL -> LOOP -> DRUM ->
+ * PEDAL ; d'une page « à côté », la page qui suit sa page de départ. EXIT :
+ * retour à la page de départ (DRUM -> LOOP, BROWSE et PARTS -> DRUM). */
+int nav_parent(int page) { return page == 1 ? 4 : (page == 2 || page == 3) ? 1 : page == 6 ? 4 : page; }
 
 void mode_switch()
 {
-    if (drum_mode()) { cap_page(0); say("Mode PiPedal"); }
-    else { cap_page(1); say("Mode Drum"); }
+    const int base = nav_parent(g_cap_page);           // page à côté : comme sa page de départ
+    const int next = base == 4 ? 1 : base == 1 ? 0 : 4;  // LOOP -> DRUM -> PEDAL -> LOOP
+    cap_page(next);
+    say("%s", next == 0 ? "Mode PiPedal" : next == 4 ? "Page LOOP" : "Page DRUM");
 }
+
+void nav_exit() { cap_page(nav_parent(g_cap_page)); }
 
 void axe_key(int w, bool down)
 {
@@ -3453,7 +3622,7 @@ void axe_tick()
 void midi_event(const MidiEv &e)
 {
     const char *src = e.src == MidiSrc::Captain ? "Captain" : "Axe";
-    if (e.src == MidiSrc::Captain && e.ch == CAP_CH && e.cc >= CAP_CC0 && e.cc < CAP_CC0 + 30) {
+    if (e.src == MidiSrc::Captain && e.ch == CAP_CH && e.cc >= CAP_CC0 && e.cc < CAP_CC0 + 40) {   // pages 1 à 4 (START : pb_demarrage)
         const int page = 1 + (e.cc - CAP_CC0) / 10, key = (e.cc - CAP_CC0) % 10;
         if (page != g_cap_page) {                                      // page changée sans nous
         if (g_cap_page == 2) g_demo.on = false;
