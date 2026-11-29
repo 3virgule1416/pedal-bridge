@@ -1553,13 +1553,19 @@ void seq_select(int abs)
     g_seq.cur_abs = abs;
 }
 
+double g_cycle_beats = 0;                           // tour de SooperLooper, en temps (0 : inconnu)
+int g_count_in = 0;                                // décompte demandé au prochain départ (mesures)
+
 /* Cycle de SooperLooper = longueur de la phrase (4/4 ou 3/4 entières). */
 void seq_cycle(const std::vector<int> &ph)
 {
     if (ph.empty()) return;
     apply_cycle(ph[0]);                                // temps par mesure de pb_timebase
     const int ticks = phrase_ticks(ph);
-    if (ticks > 0 && (ticks % 192 == 0 || ticks % 144 == 0)) sl_send("/set", {"eighth_per_cycle"}, {(float)(ticks / 24)});
+    if (ticks > 0 && (ticks % 192 == 0 || ticks % 144 == 0)) {
+        sl_send("/set", {"eighth_per_cycle"}, {(float)(ticks / 24)});
+        g_cycle_beats = ticks / 48.0;                  // 48 ticks par temps
+    }
 }
 
 /* Prochaine barre (temps absolu), assez loin pour y arriver à temps. */
@@ -1690,6 +1696,7 @@ std::string seq_fill()
 /* --- Batterie on/off, Break, Crash, Batterie légère, Fill long (§7.7) --- */
 void paint_page();
 void paint_loop_page();
+void rec_arm_tick();                               // Rec à l'arrêt : armer pendant le décompte
 bool g_drum_off = false;                           // batterie coupée (MUTE d'Hydrogen)
 double g_drum_on_at = -1;                          // remise du son demandée : sur ce temps (barre)
 double g_crash_at = -1;                            // crash demandée : sur ce temps (barre)
@@ -1980,7 +1987,14 @@ void seq_start()
     g_seq.loop = phrase_of(g_seq.part);
     g_seq.loop_pos = 0;
     const int ic = g_intro_choice;
-    if (g_seq.outro_only && !g_song.outro.empty()) {   // End à l'arrêt : l'outro seule, puis arrêt
+    if (g_count_in > 0 && g_silence_abs >= 0) {        // Rec à l'arrêt : décompte, puis la partie
+        const bool three = !g_seq.loop.empty() && std::fabs(size_beats(g_seq.loop[0]) - 3.0) < 0.01;
+        const int s = three && g_silence3_abs >= 0 ? g_silence3_abs : g_silence_abs;
+        for (int i = 0; i < g_count_in; i++) g_seq.once.push_back(s);
+        g_seq.once_kind = 1;
+        if (g_h2_metro != 1) { set_metronome(true); g_seq.metro_after = true; }
+        g_count_in = 0;
+    } else if (g_seq.outro_only && !g_song.outro.empty()) {   // End à l'arrêt : l'outro seule, puis arrêt
         const int o = std::min(std::max(g_outro_choice - 1, 0), (int)g_song.outro.size() - 1);
         for (int a : g_song.outro[o]) g_seq.once.push_back(a);
         g_seq.once_kind = 7;
@@ -2609,6 +2623,7 @@ void drum_poll(pb_ctl *k)
     tap_finish();
     seq_tick();
     drum_extras_tick();
+    rec_arm_tick();
     /* Listes Part et Variation de PiPedal : suivre le séquenceur (websocket). */
     if (g_seq.active) {
         const uint32_t pu = g_song.parts.empty() ? 0u : [&]() -> uint32_t {
@@ -3350,6 +3365,23 @@ bool drum_waits(int key) { return key == 3 || key >= 5; }
  * début du prochain tour (= la phrase de la batterie) et le 2e appui finit
  * à la fin du tour en cours. --- */
 bool g_loops_off = false;                          // Boucles on/off : toutes muettes
+int g_rec_arm = -1;                                // boucle à armer pendant le décompte (-1 : aucune)
+double g_rec_arm_t = 0;
+
+/* Pendant le décompte : armer l'enregistrement dès que le transport roule. */
+void rec_arm_tick()
+{
+    if (g_rec_arm < 0) return;
+    double now_b, bpb, beat_s;
+    if (!transport_rolling() || !transport_beats(now_b, bpb, beat_s)) {
+        if (now_s() - g_rec_arm_t > 2.0) g_rec_arm = -1;   // jamais parti (ou arrêté) : abandon
+        return;
+    }
+    if (now_b < 0.25) return;
+    if (g_rec_arm < (int)g_loops.size()) sl_send("/sl/" + std::to_string(g_rec_arm) + "/hit", {"record"});
+    g_rec_arm = -1;
+    g_refresh_now = true;
+}
 
 std::string loop_rec()
 {
@@ -3360,9 +3392,21 @@ std::string loop_rec()
     if (L.state == 1) { sl_send(hit, {"undo_all"}); return "enregistrement annulé" + n; }     // en attente du départ
     if (L.state == SL_RECORD || L.state == 3) { sl_send(hit, {"record"}); return "fin à la fin du tour" + n; }
     if (L.len <= 0) {
-        sl_send(hit, {"record"});                      // armé, puis la batterie démarre : part sur la mesure 1
-        const std::string play = transport_rolling() ? "" : " ; " + play_from_start();
-        return "enregistrement au prochain tour" + n + play;
+        if (transport_rolling()) { sl_send(hit, {"record"}); return "enregistrement au prochain tour" + n; }
+        if (g_seq.active && g_silence_abs >= 0 && !g_seq.loop.empty()) {
+            /* À l'arrêt : un tour de décompte (clic du métronome, sans batterie),
+             * puis l'enregistrement part avec la partie. Armé juste après le
+             * départ : SooperLooper attend alors la fin du tour. */
+            const bool three = std::fabs(size_beats(g_seq.loop[0]) - 3.0) < 0.01;
+            const int bars = std::max(1, (int)std::lround(phrase_ticks(g_seq.loop) / (three ? 144.0 : 192.0)));
+            g_count_in = bars;
+            g_rec_arm = g_sel;
+            g_rec_arm_t = now_s();
+            const std::string play = play_from_start();
+            return "décompte de " + std::to_string(bars) + " mesure(s), puis enregistrement" + n + " ; " + play;
+        }
+        sl_send(hit, {"record"});                      // pas de structure : part sur la mesure 1
+        return "enregistrement dès la mesure 1" + n + " ; " + play_from_start();
     }
     if (L.state != 5) {                                // une nouvelle couche commence
         g_loops[g_sel].layers++;
@@ -3496,13 +3540,14 @@ int loop_page_sig()
 
 uint32_t beat_color(uint32_t base)
 {
-    return g_beat_flash == 2 ? C_RED : g_beat_flash == 1 ? base : scale(base, 0.15);
+    return g_beat_flash == 2 ? C_RED : g_beat_flash == 3 ? C_ORANGE : g_beat_flash == 1 ? base : scale(base, 0.15);
 }
 
-/* Où en est le tempo : 1 au début d'un temps (80 ms), 2 au début d'une mesure.
+/* Où en est le tempo : 1 au début d'un temps (80 ms), 2 au début d'un tour
+ * (len temps ; 0 : la mesure), 3 sur son dernier temps (« appuie maintenant »).
  * En jouant : le transport ; à l'arrêt : le tempo réglé, sur l'horloge (pour
- * le voir avant de jouer ou de taper). */
-int beat_flash_now()
+ * le voir avant de jouer ou de taper), sans début de tour. */
+int beat_flash_now(double len)
 {
     double now_b, bpb, beat_s;
     const bool bbt = transport_beats(now_b, bpb, beat_s);
@@ -3517,8 +3562,10 @@ int beat_flash_now()
     }
     const double beat = std::floor(now_b + 1e-9);
     if ((now_b - beat) * beat_s >= 0.08) return 0;
-    const int bar = bpb >= 1 ? (int)std::lround(bpb) : 0;
-    return bar && (long long)beat % bar == 0 ? 2 : 1;
+    if (bpb < 1) return 1;
+    const int cyc = (int)std::lround(len >= 1 ? len : bpb);
+    const long long pos = (long long)beat % cyc;
+    return pos == 0 ? 2 : pos == cyc - 1 ? 3 : 1;
 }
 
 void cap_key(pb_ctl *k, int page, int key, bool down)
@@ -3600,7 +3647,7 @@ void cap_tick(pb_ctl *k)
         loop_key(k, g_held.key, 2);
     }
     if (g_cap_page == 1 || g_cap_page == 4) {          // bouton qui bat le tempo (Tap, → DRUM)
-        const int f = beat_flash_now();
+        const int f = beat_flash_now(g_cap_page == 4 ? g_cycle_beats : 0);   // LOOP : le tour ; DRUM : la mesure
         if (f != g_beat_flash) {
             g_beat_flash = f;
             if (g_cap_page == 1) cap_led(1, beat_color(g_h2_metro == 1 ? C_GREEN : C_WHITE));
