@@ -340,7 +340,7 @@ URI `…/looper-mono`, `…/looper-stereo` (« DLS Looper », « DLS Looper St. 
   relâchement** et la longue **dès 0,5 s** de maintien.
 - Commande du pont `captain page N` (aussi utilisée par les touches → Browse…).
 
-### 7.2 bis Plan des pages (décidé le 2026-11-29, à faire)
+### 7.2 bis Plan des pages (décidé le 2026-11-29 ; navigation et LOOP étape 1 faites)
 
 **Navigation.** B long fait le tour des pages principales :
 **PEDAL → LOOP → DRUM → PEDAL**. Les pages « à côté » (SAVES depuis LOOP,
@@ -380,8 +380,13 @@ qui suit sa page de départ).
   finit la mesure du fill. Intro et outro : pas de boucle par défaut.
 - Couleurs : vide pâle, en attente du 1 orange clignotant, enregistrement
   rouge, superposition jaune, lecture vert, muette bleu.
-- Étape 1 : boutons 1 et 2 = Boucle ◀ ▶ (choix à la main) ; étape 2 : la
-  boucle suit la partie.
+- **Fait (étape 1)** : boutons 1 et 2 = **Loop ◀ ▶** (boucle choisie à la
+  main), bouton 4 (→ SAVES) à venir, bouton 5 (→ DRUM) **bat le tempo**
+  (pâle entre les temps, éclair blanc à chaque temps, rouge sur le 1 ; à
+  l'arrêt : au tempo réglé, sans 1). Annuler un Rec en attente : 2e appui
+  (le pont envoie `undo_all` à la boucle). Étape 2 : la boucle suit la partie.
+- Noms sur le Captain : Loop< Loop> Clear Saves Drum / Rec Play Undo Fill
+  Loops.
 
 **DRUM** (page 1) : bouton 4 = → Browse *(long : → Parts)* ; bouton 5 =
 EXIT ; le reste ne change pas (§7.4).
@@ -417,8 +422,8 @@ relâchement. Le pont le traite **selon le mode** :
 
 | Mode | A court | A long | B court | B long |
 |---|---|---|---|---|
-| **PiPedal** (page PEDAL) | preset précédent | — | preset suivant | changer de mode |
-| **Drum** (DRUM, BROWSE, PARTS) | Play / Stop | End | Part ▶ | changer de mode |
+| **PiPedal** (page PEDAL) | preset précédent | — | preset suivant | page suivante (LOOP) |
+| **Drum** (LOOP, DRUM, BROWSE, PARTS) | Play / Stop | End | Part ▶ | page suivante du tour (§7.2 bis) |
 
 - En mode PiPedal, le pont **renvoie à PiPedal les mêmes CC** que l'Axe (65,
   67 : liaisons « Previous / Next Preset », « Trigger on rising edge » de
@@ -451,12 +456,13 @@ morceaux.
 
 | | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
-| **Haut** | Tap *(long : Metronome)* | BPM − *(tenu : continu)* | BPM + *(tenu : continu)* | → Browse | → Parts |
+| **Haut** | Tap *(long : Metronome)* | BPM − *(tenu : continu)* | BPM + *(tenu : continu)* | → Browse *(long : → Parts)* | Exit *(→ LOOP)* |
 | **Bas** | Fill *(long : Crash)* | Var ◀ *(long : Batterie légère)* | Var ▶ *(long : Fill long)* | Part ◀ *(long : Intro)* | Batterie on/off *(long : Break)* |
 
 - Mêmes actions que les boutons de DLS Drum (fonction `drum_button` commune).
 - Tap compte le coup dès l'appui ; tenu, ce coup est annulé et le métronome
-  bascule (Tap vert quand il est allumé).
+  bascule (Tap vert quand il est allumé). Tap **bat le tempo** : pâle entre
+  les temps, éclair à chaque temps, rouge sur le 1.
 - Pas de démo sur cette page : Part ◀ ▶ ne parcourent que les parties, End va
   à la fin, Play démarre par l'intro.
 - Rangée du bas : action courte **au relâchement** (elles ont toutes une
@@ -469,8 +475,8 @@ morceaux.
 
 | | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
-| **Haut** | Style ◀ *(long : Kit ◀)* | Style ▶ *(long : Kit ▶)* | Type ◀ | Type ▶ | Metronome |
-| **Bas** | Beat ◀ | Beat ▶ | Part ◀ | Part ▶ | → Parts *(long : → DRUM)* |
+| **Haut** | Style ◀ *(long : Kit ◀)* | Style ▶ *(long : Kit ▶)* | Type ◀ | Type ▶ | Exit *(→ DRUM)* |
+| **Bas** | Beat ◀ | Beat ▶ | Part ◀ | Part ▶ | Metronome |
 
 - **Kit ◀ ▶** (Style tenus) : change la liste Kit dans PiPedal. En jouant :
   Stop, chargement du gros morceau du kit (~2,5 s), puis reprise sur la même
@@ -492,8 +498,8 @@ morceaux.
 
 | | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
-| **Haut** | Intro | Verse | Pre-Chorus | Chorus | Bridge |
-| **Bas** | Back | Next | Outro | AutoFill | → Browse *(long : → DRUM)* |
+| **Haut** | Intro | Verse | Pre-Chorus | Chorus | Exit *(→ DRUM)* |
+| **Bas** | Bridge | Outro | AutoFill | Back | Next |
 
 - Appuyer sur Intro, une partie ou Outro la **sélectionne** et la fait
   **boucler** (l'Intro et l'Outro aussi). **À l'arrêt**, choisir ne fait que
