@@ -3069,6 +3069,19 @@ void paint_page()
     }
 }
 
+/* Page du Captain aussi dans /dev/shm/pb-captain-page (texte : le numéro) :
+ * pb_leds la lit quand le fichier de contrôle n'existe pas (aucun plugin DLS
+ * dans le preset). Écrit à côté puis renommé. */
+void write_cap_page_file(int page)
+{
+    const char *path = "/dev/shm/pb-captain-page", *tmp = "/dev/shm/pb-captain-page.tmp";
+    if (FILE *f = std::fopen(tmp, "w")) {
+        std::fprintf(f, "%d\n", page);
+        std::fclose(f);
+        std::rename(tmp, path);
+    }
+}
+
 void cap_page(int page)
 {
     if (g_cap_page == 3 && page != 3) aud_leave();
@@ -3076,6 +3089,7 @@ void cap_page(int page)
     if (page == 2 && g_cap_page != 2) demo_start(true);     // la démo repart à l'intro (mesure suivante)
     midi_captain_cc(16, 20, page);
     g_cap_page = page;
+    write_cap_page_file(page);
     if (page == 3) g_psel = sel_of_part(transport_rolling() ? g_seq.loop_part : g_seq.part);   // ce qui joue
     paint_page();
     say("Captain : page %d", page);
@@ -3277,6 +3291,7 @@ void midi_event(const MidiEv &e)
         if (page != g_cap_page) {                                      // page changée sans nous
         if (g_cap_page == 2) g_demo.on = false;
         g_cap_page = page;
+        write_cap_page_file(page);
         if (page == 2) demo_start(true);
         paint_page();
     }
@@ -3291,6 +3306,7 @@ void midi_event(const MidiEv &e)
         if (g_cap_page == 3) aud_leave();             // page PEDAL : le Captain y est (mode PiPedal)
         if (g_cap_page == 2) g_demo.on = false;
         g_cap_page = 0;
+        write_cap_page_file(0);
         say("Captain : page 0 (vue)");
     }
     if (e.src == MidiSrc::Axe && e.ch == 1 && (e.cc == AXE_A || e.cc == AXE_B)) {

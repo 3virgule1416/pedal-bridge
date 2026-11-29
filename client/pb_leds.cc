@@ -24,7 +24,9 @@
 #include "pipedal_ws.h"
 
 #include <alsa/asoundlib.h>
+#include <dirent.h>
 #include <poll.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -393,6 +395,30 @@ double g_ctl_try = 0;
 
 /* true : la page PEDAL est affichée, ou le pont ne donne plus signe de vie ;
    jamais pendant la fenêtre de démarrage (repeint tout à la fin). */
+/* Le pont (pedal_bridge, même utilisateur) tourne-t-il ? */
+bool bridge_alive()
+{
+    DIR *d = opendir("/proc");
+    if (!d) return true;
+    const uid_t me = getuid();
+    bool alive = false;
+    while (dirent *e = readdir(d)) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+        char path[300], comm[64] = "";
+        std::snprintf(path, sizeof path, "/proc/%s/comm", e->d_name);
+        FILE *f = std::fopen(path, "r");
+        if (!f) continue;
+        if (std::fgets(comm, sizeof comm, f)) comm[std::strcspn(comm, "\n")] = 0;
+        std::fclose(f);
+        if (std::strcmp(comm, "pedal_bridge") != 0) continue;
+        struct stat st;
+        std::snprintf(path, sizeof path, "/proc/%s", e->d_name);
+        if (stat(path, &st) == 0 && st.st_uid == me) { alive = true; break; }
+    }
+    closedir(d);
+    return alive;
+}
+
 bool may_paint()
 {
     if (access("/dev/shm/pb-demarrage", F_OK) == 0) return false;   // fenêtre de démarrage : page START
@@ -401,7 +427,23 @@ bool may_paint()
         char err[160];
         pb_ctl_open(&g_ctl, 0, err, sizeof err);
     }
-    if (!g_ctl) return true;
+    if (!g_ctl) {
+        /* Pas de fichier de contrôle (aucun plugin DLS dans le preset) : le
+         * pont écrit aussi sa page dans /dev/shm/pb-captain-page. Pont absent
+         * ou fichier absent : le Captain est sur PEDAL. Vu toutes les 0,2 s. */
+        static double next = 0;
+        static bool last = true;
+        if (now_s() < next) return last;
+        next = now_s() + 0.2;
+        last = true;
+        if (bridge_alive())
+            if (FILE *f = std::fopen("/dev/shm/pb-captain-page", "r")) {
+                int page = 0;
+                if (std::fscanf(f, "%d", &page) == 1) last = page == 0;
+                std::fclose(f);
+            }
+        return last;
+    }
     const uint32_t hb = PB_LOAD_RLX(&g_ctl->client_heartbeat);
     if (hb != g_hb) { g_hb = hb; g_hb_t = now_s(); }
     if (now_s() - g_hb_t > 1.5) return true;       // pont absent : le Captain est sur PEDAL (pb_garde)
@@ -430,6 +472,7 @@ int main()
     int fd = -1;
     double next_try = 0, next_scan = 0;
     bool painting = false;
+    double repaint_at = 0;                          // repeinture différée (retour sur PEDAL)
     while (!g_stop) {
         if (fd < 0 && now_s() >= next_try) {
             std::string err;
@@ -447,7 +490,11 @@ int main()
             if (find_captain()) g_dirty = true;     // (re)branché : repeindre
         }
         const bool may = may_paint();
-        if (may && !painting) g_dirty = true;       // retour sur la page PEDAL : repeindre
+        /* Retour sur la page PEDAL : repeindre tout de suite, et encore 0,4 s
+         * plus tard : le Captain change de page après nous et remet alors les
+         * DEL à la couleur de la page (noires). */
+        if (may && !painting) { g_dirty = true; repaint_at = now_s() + 0.4; }
+        if (repaint_at > 0 && now_s() >= repaint_at) { g_dirty = true; repaint_at = 0; }
         painting = may;
 
         pollfd pf{fd, POLLIN, 0};

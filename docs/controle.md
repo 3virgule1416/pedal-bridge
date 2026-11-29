@@ -489,6 +489,14 @@ passe ; dès qu'on se connecte puis se déconnecte, la session casse.
 Correction : `RemoveIPC=no` (`scripts/systemd/logind-dls.conf` dans
 `/etc/systemd/logind.conf.d/dls.conf`).
 
+**Qui peint la page PEDAL** : `pb_leds` peint seulement si le Captain est
+sur PEDAL ; la page lui vient du pont : par le fichier de contrôle
+(`cap_page`, battement du pont), ou, sans plugin DLS dans le preset (pas de
+fichier de contrôle), par `/dev/shm/pb-captain-page` (texte : le numéro),
+écrit par le pont à chaque changement de page. Pont absent : PEDAL. Au
+retour sur PEDAL, il repeint tout de suite puis encore 0,4 s plus tard (le
+Captain remet ses DEL à la couleur de la page en changeant de page).
+
 **Abonnement à la sortie du Captain** (appris le 2026-11-28) : le noyau
 n'ouvre la sortie MIDI du Captain que si un programme y est abonné ; sans
 abonné, les envois directs (DEL, page) sont refusés. Le pont, `pb_leds`,
