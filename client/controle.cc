@@ -3609,7 +3609,8 @@ int nav_parent(int page) { return page == 1 ? 4 : (page == 2 || page == 3) ? 1 :
 
 void mode_switch()
 {
-    const int base = nav_parent(g_cap_page);           // page à côté : comme sa page de départ
+    const int cur = g_cap_page;                        // page à côté : comme sa page de départ
+    const int base = cur == 2 || cur == 3 ? 1 : cur == 6 ? 4 : cur;
     const int next = base == 4 ? 1 : base == 1 ? 0 : 4;  // LOOP -> DRUM -> PEDAL -> LOOP
     cap_page(next);
     say("%s", next == 0 ? "Mode PiPedal" : next == 4 ? "Page LOOP" : "Page DRUM");
