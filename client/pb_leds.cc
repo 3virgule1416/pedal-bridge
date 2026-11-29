@@ -473,6 +473,10 @@ int main()
     double next_try = 0, next_scan = 0;
     bool painting = false;
     double repaint_at = 0;                          // repeinture différée (retour sur PEDAL)
+    double next_page_check = 0;
+    long long page_mtime = -1;                      // date de /dev/shm/pb-captain-page (écrit par le pont)
+    double next_alive_check = 0;
+    int was_alive = -1;                             // pont vu en marche au dernier coup d'œil
     while (!g_stop) {
         if (fd < 0 && now_s() >= next_try) {
             std::string err;
@@ -494,6 +498,26 @@ int main()
          * plus tard : le Captain change de page après nous et remet alors les
          * DEL à la couleur de la page (noires). */
         if (may && !painting) { g_dirty = true; repaint_at = now_s() + 0.4; }
+        /* Le pont a (re)mis le Captain sur une page, même la même (à son
+         * démarrage, il envoie la page 0 et le Captain remet ses DEL à noir) :
+         * repeindre aussi, tout de suite et 0,4 s plus tard. */
+        if (now_s() >= next_page_check) {
+            next_page_check = now_s() + 0.2;
+            /* Pont apparu ou disparu : il remet le Captain sur la page 0 en
+             * démarrant comme en s'arrêtant. */
+            if (now_s() >= next_alive_check) {
+                next_alive_check = now_s() + 0.6;
+                const int alive = bridge_alive() ? 1 : 0;
+                if (was_alive >= 0 && alive != was_alive) { g_dirty = true; repaint_at = now_s() + 0.6; }
+                was_alive = alive;
+            }
+            struct stat st;
+            if (stat("/dev/shm/pb-captain-page", &st) == 0) {
+                const long long t = (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
+                if (page_mtime >= 0 && t != page_mtime && may) { g_dirty = true; repaint_at = now_s() + 0.4; }
+                page_mtime = t;
+            }
+        }
         if (repaint_at > 0 && now_s() >= repaint_at) { g_dirty = true; repaint_at = 0; }
         painting = may;
 
