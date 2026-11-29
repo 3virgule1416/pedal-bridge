@@ -608,9 +608,11 @@ Waveshare 2,42 po, SSD1309, 128 × 64, en SPI.
 
 ## 11 bis. Fenêtre de démarrage, hotspot et carte verrouillée
 
-État : page START, PiPedal seul et hotspot **faits** (testés au Captain le
-2026-11-28) ; carte verrouillée : `overlayroot` installé, `dls-verrou` et
-« préparer » écrits, **à installer et tester**.
+État (2026-11-28) : **fait**. Testé sur de vrais démarrages : fenêtre START
+(ping, 5 s après le démarrage, 18 s), verrouiller puis déverrouiller la carte
+depuis START. Pas encore vu sur un vrai démarrage : **PiPedal seul** et le
+**hotspot** (seuls leurs choix ont été lus), et le Captain laissé sur START
+jusqu'au redémarrage (vu à la main seulement).
 
 Trois options **indépendantes**, choisies au Captain dans la fenêtre de 18 s au
 démarrage du Pi (`pb_demarrage`, service `dls-session`) :
@@ -700,16 +702,15 @@ ou le gardien la remettent de toute façon).
 
 ## 12. Suite
 
-1. Vérifier au prochain redémarrage du Pi : services, fenêtre START, hotspot.
-2. **Carte verrouillée** (§11 bis) : `overlayroot`, `dls-verrou` et sa règle
-   sudoers, commande « préparer ».
-3. **Fonctions de batterie restantes** (§7.7) : Batterie on/off, Break,
+1. Démarrage (§11 bis) : essayer sur de vrais démarrages **PiPedal seul** et
+   le **hotspot**.
+2. **Fonctions de batterie restantes** (§7.7) : Batterie on/off, Break,
    Crash, Batterie légère, Fill long.
-4. **Page LOOPER** du Captain.
-5. **Sections** (§9).
-6. **Écran OLED** (§11).
-7. Mode libre (§6 bis).
-8. **À la fin : installateur** pour un Raspberry Pi neuf (paquets, Hydrogen
+3. **Page LOOPER** du Captain.
+4. **Sections** (§9).
+5. **Écran OLED** (§11).
+6. Mode libre (§6 bis).
+7. **À la fin : installateur** pour un Raspberry Pi neuf (paquets, Hydrogen
    1.2.7, plugins, services, sudoers, pages du Captain), à partir de
    `docs/installations.md`.
 
