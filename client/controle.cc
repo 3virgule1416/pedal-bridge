@@ -98,11 +98,18 @@ struct Loop {
     uint32_t rec_d = 0;     // délai du trajet au moment de l'enregistrement
     bool keep_muted = false; // muette au dernier Stop : le reste au prochain Play
     bool waiting = false;    // SooperLooper attend le tour (superposition calée : l'état ne change pas)
+    int qsent = -1;          // calage envoyé à SooperLooper : 1 tour, 3 boucle (-1 : à envoyer)
     int layers = 0;          // couches : 1 = la prise de départ, +1 par superposition
     int redo = 0;            // couches annulées qu'on peut refaire
 };
 
 CtlConfig g_cfg;
+int g_sel = 0;                     // boucle choisie (0 = boucle 1)
+/* Où commence la boucle choisie, en temps du transport (pour le repère du
+ * bouton 5 de la page LOOP) : début = g_sel_phase_b + k * g_sel_loop_beats. */
+double g_sel_loop_beats = 0, g_sel_phase_b = 0;
+bool g_sel_phase_ok = false;
+bool transport_beats(double &now_b, double &bpb, double &beat_s);
 std::thread g_thread;
 std::atomic<bool> g_run{false};
 int g_cmd = -1, g_osc = -1;
@@ -257,6 +264,7 @@ void sl_refresh()
         sl_send("/sl/" + std::to_string(i) + "/get", {"state", g_reply_url, "/l"});
         sl_send("/sl/" + std::to_string(i) + "/get", {"waiting", g_reply_url, "/l"});
     }
+    if (g_sel >= 0 && g_sel < n) sl_send("/sl/" + std::to_string(g_sel) + "/get", {"loop_pos", g_reply_url, "/l"});
     int seen = 0;
     sl_drain(0.3, [&](const OscMsg &m) {
         if (m.addr != "/l" || m.args.size() < 3) return false;
@@ -272,6 +280,20 @@ void sl_refresh()
             }
         } else if (m.args[1].s == "waiting") {
             L.waiting = m.args[2].f > 0.5f;
+        } else if (m.args[1].s == "loop_pos") {        // boucle choisie : où elle commence
+            double now_b, bpb, beat_s;
+            g_sel_phase_ok = false;
+            if (i == g_sel && L.len > 0 && transport_beats(now_b, bpb, beat_s)) {
+                const double lb = std::round(L.len / beat_s);
+                if (lb >= 1) {
+                    double ph = std::round(now_b - m.args[2].f / beat_s);
+                    ph = std::fmod(ph, lb);
+                    if (ph < 0) ph += lb;
+                    g_sel_loop_beats = lb;
+                    g_sel_phase_b = ph;
+                    g_sel_phase_ok = true;
+                }
+            }
         } else if (m.args[1].s == "state") {
             L.state = (int)lrintf(m.args[2].f);
             if (L.state == SL_RECORD) {
@@ -283,8 +305,20 @@ void sl_refresh()
                 if (d) L.rec_d = d;
             }
         }
-        return ++seen >= 3 * n;
+        return ++seen >= 3 * n + (g_sel >= 0 && g_sel < n ? 1 : 0);
     });
+    /* Calage : boucle vide = sur le tour (l'enregistrement part au début du
+     * tour) ; boucle pleine = sur la boucle (une superposition commence et
+     * finit au début de la boucle). Pas pendant un enregistrement. */
+    for (int i = 0; i < n; i++) {
+        Loop &L = g_loops[i];
+        if (L.state == 1 || L.state == SL_RECORD || L.state == 3) continue;
+        const int want = L.len > 0 ? 3 : 1;
+        if (L.qsent != want) {
+            sl_send("/sl/" + std::to_string(i) + "/set", {"quantize"}, {(float)want});
+            L.qsent = want;
+        }
+    }
     if (restore) restore_state();
     if (changed) save_state();
     publish_states();
@@ -855,7 +889,6 @@ uint32_t g_lp_loop = 0;
 uint32_t g_lp_tempo = 0;          // centièmes de BPM, dernier appliqué
 uint32_t g_tempo_seen = 0;        // dernière valeur lue du plugin
 double g_tempo_since = 0;         // depuis quand elle n'a pas bougé
-int g_sel = 0;                     // boucle choisie (0 = boucle 1)
 double g_ctl_next_try = 0;
 bool g_refresh_now = false;
 
@@ -3553,7 +3586,7 @@ uint32_t beat_color(uint32_t base)
  * (len temps ; 0 : la mesure), 3 sur son dernier temps (« appuie maintenant »).
  * En jouant : le transport ; à l'arrêt : le tempo réglé, sur l'horloge (pour
  * le voir avant de jouer ou de taper), sans début de tour. */
-int beat_flash_now(double len)
+int beat_flash_now(double len, double offset = 0)
 {
     double now_b, bpb, beat_s;
     const bool bbt = transport_beats(now_b, bpb, beat_s);
@@ -3570,7 +3603,8 @@ int beat_flash_now(double len)
     if ((now_b - beat) * beat_s >= 0.08) return 0;
     if (bpb < 1) return 1;
     const int cyc = (int)std::lround(len >= 1 ? len : bpb);
-    const long long pos = (long long)beat % cyc;
+    long long pos = ((long long)std::llround(beat - offset)) % cyc;
+    if (pos < 0) pos += cyc;
     return pos == 0 ? 2 : pos == cyc - 1 ? 3 : 1;
 }
 
@@ -3653,7 +3687,11 @@ void cap_tick(pb_ctl *k)
         loop_key(k, g_held.key, 2);
     }
     if (g_cap_page == 1 || g_cap_page == 4) {          // bouton qui bat le tempo (Tap, → DRUM)
-        const int f = beat_flash_now(g_cap_page == 4 ? g_cycle_beats : 0);   // LOOP : le tour ; DRUM : la mesure
+        /* LOOP : début de la boucle choisie (sinon le tour) ; DRUM : la mesure. */
+        const bool on_loop = g_cap_page == 4 && g_sel_phase_ok && g_sel >= 0 && g_sel < (int)g_loops.size() &&
+                             g_loops[g_sel].len > 0;
+        const int f = on_loop ? beat_flash_now(g_sel_loop_beats, g_sel_phase_b)
+                              : beat_flash_now(g_cap_page == 4 ? g_cycle_beats : 0);
         if (f != g_beat_flash) {
             g_beat_flash = f;
             if (g_cap_page == 1) cap_led(1, beat_color(g_h2_metro == 1 ? C_GREEN : C_WHITE));
