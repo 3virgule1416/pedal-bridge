@@ -97,6 +97,8 @@ struct Loop {
     uint32_t norm_d = 0;    // délai appliqué à la normalisation (pour information)
     uint32_t rec_d = 0;     // délai du trajet au moment de l'enregistrement
     bool keep_muted = false; // muette au dernier Stop : le reste au prochain Play
+    int layers = 0;          // couches : 1 = la prise de départ, +1 par superposition
+    int redo = 0;            // couches annulées qu'on peut refaire
 };
 
 CtlConfig g_cfg;
@@ -260,7 +262,10 @@ void sl_refresh()
         if (m.args[1].s == "loop_len") {
             const float len = m.args[2].f;
             if (len <= 0) { if (L.normalized) changed = true; L = Loop{}; }   // boucle vidée
-            else L.len = len;
+            else {
+                if (L.len <= 0) { L.layers = 1; L.redo = 0; }               // prise de départ
+                L.len = len;
+            }
         } else if (m.args[1].s == "state") {
             L.state = (int)lrintf(m.args[2].f);
             if (L.state == SL_RECORD) {
@@ -874,6 +879,26 @@ std::string looper_button(int b)
         publish_states();
         return std::string("ok boucle ") + std::to_string(g_sel + 1) +
                (L.keep_muted ? " muette au prochain Play" : " avec le son au prochain Play");
+    }
+    if (b == PB_BTN_OVERDUB && g_sel >= 0 && g_sel < (int)g_loops.size() && g_loops[g_sel].len > 0 &&
+        g_loops[g_sel].state != 5) {                   // superposition depuis DLS Looper : une couche de plus
+        g_loops[g_sel].layers++;
+        g_loops[g_sel].redo = 0;
+    }
+    /* Undo ne descend pas sous la prise de départ (Clear pour l'effacer) ;
+     * Redo ne refait que ce qu'Undo a annulé. */
+    if ((b == PB_BTN_UNDO || b == PB_BTN_REDO) && g_sel >= 0 && g_sel < (int)g_loops.size()) {
+        Loop &L = g_loops[g_sel];
+        const std::string n = " (boucle " + std::to_string(g_sel + 1) + ")";
+        if (b == PB_BTN_UNDO) {
+            if (L.layers <= 1) return "rien à annuler" + n + " : Clear pour effacer la prise de départ";
+            L.layers--;
+            L.redo++;
+        } else {
+            if (L.redo <= 0) return "rien à refaire" + n;
+            L.redo--;
+            L.layers++;
+        }
     }
     sl_send("/sl/" + std::to_string(g_sel) + "/hit", {names[b]});
     return std::string("ok ") + names[b] + " (boucle " + std::to_string(g_sel + 1) + ")";
@@ -3338,6 +3363,10 @@ std::string loop_rec()
         sl_send(hit, {"record"});                      // armé, puis la batterie démarre : part sur la mesure 1
         const std::string play = transport_rolling() ? "" : " ; " + play_from_start();
         return "enregistrement au prochain tour" + n + play;
+    }
+    if (L.state != 5) {                                // une nouvelle couche commence
+        g_loops[g_sel].layers++;
+        g_loops[g_sel].redo = 0;
     }
     sl_send(hit, {"overdub"});
     return (L.state == 5 ? "fin de superposition" : "superposition") + n;

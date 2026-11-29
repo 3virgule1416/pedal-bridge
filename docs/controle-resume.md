@@ -51,6 +51,8 @@ Tes liaisons dans PiPedal (CC 1 à 10, canal 1). Les DEL suivent PiPedal :
   = la phrase de la batterie) ; 2e appui : fin à la fin du tour en cours ;
   appui pendant l'attente : annule. Sur une boucle pleine : superpose / fin
   de superposition. À l'arrêt : lance la batterie et enregistre dès la mesure 1.
+- **Undo** annule les superpositions, jamais la prise de départ (Clear pour
+  l'effacer) ; Redo refait ce qu'Undo a annulé.
 - **Couleurs de Rec et Play** : vide rouge pâle · en attente orange
   clignotant · enregistrement rouge · superposition jaune · lecture vert ·
   muette bleu · arrêt vert pâle.
