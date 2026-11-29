@@ -1859,6 +1859,28 @@ void drum_extras_tick()
     }
 }
 
+std::string drum_button(pb_ctl *k, int b);
+double g_fill_req = -1;                            // bascule du fill demandé à l'appui (pour l'annuler)
+
+/* Fill dès l'appui (bouton qui a aussi une action longue). */
+std::string fill_on_press(pb_ctl *k, std::string (*button)(pb_ctl *, int))
+{
+    const std::string r = button(k, PB_DBTN_FILL);
+    g_fill_req = r.rfind("ok", 0) == 0 && g_seq.switch_at >= 0 ? g_seq.switch_at : -1;
+    return r;
+}
+
+/* Tenu : le fill demandé à l'appui est annulé s'il n'a pas encore commencé. */
+void fill_cancel()
+{
+    if (g_fill_req >= 0 && g_seq.switch_at == g_fill_req) {
+        g_seq.switch_at = -1;
+        g_seq.once.clear();
+        g_seq.once_k.clear();
+    }
+    g_fill_req = -1;
+}
+
 std::string seq_change(int part, int var, bool transition)
 {
     if (!g_seq.active) return "erreur : pas de structure pour cette chanson";
@@ -3360,9 +3382,9 @@ void drum_key(pb_ctl *k, int key, int when)
         if (when == 2) cap_page(3);
         break;
     case 4: if (when == 0) nav_exit(); break;          // EXIT : retour à LOOP
-    case 5:                                            // Fill (long : Crash sur le prochain 1)
-        if (when == 1) act(PB_DBTN_FILL);
-        if (when == 2) { say("Captain DRUM : %s", drum_crash().c_str()); g_refresh_now = true; }
+    case 5:                                            // Fill dès l'appui (tenu : Crash à la place)
+        if (when == 0) { say("Captain DRUM : %s", fill_on_press(k, drum_button).c_str()); g_refresh_now = true; }
+        if (when == 2) { fill_cancel(); say("Captain DRUM : %s", drum_crash().c_str()); g_refresh_now = true; }
         break;
     case 6:                                            // Var ◀ (long : Batterie légère)
         if (when == 1) act(PB_DBTN_PREV);
@@ -3518,9 +3540,9 @@ void loop_key(pb_ctl *k, int key, int when)
         if (when == 1) r = looper_button(PB_BTN_UNDO);
         if (when == 2) r = looper_button(PB_BTN_REDO);
         break;
-    case 8:                                            // Fill (long : Break)
-        if (when == 1) r = drum_button(k, PB_DBTN_FILL);
-        if (when == 2) r = seq_break();
+    case 8:                                            // Fill dès l'appui (tenu : Break à la place)
+        if (when == 0) r = fill_on_press(k, drum_button);
+        if (when == 2) { fill_cancel(); r = seq_break(); }
         break;
     case 9:                                            // Boucles on/off (long : Batterie on/off)
         if (when == 1) r = loops_toggle();
@@ -3538,7 +3560,7 @@ void loop_page_key(pb_ctl *k, int key, bool down)
 {
     if (down) {
         g_held = {4, key, now_s(), 0, false};
-        if (!loop_waits(key)) loop_key(k, key, 0);
+        if (!loop_waits(key) || key == 8) loop_key(k, key, 0);   // Fill : dès l'appui
     } else if (g_held.page == 4 && g_held.key == key) {
         if (key == 2) {                                // Effacer : très long au relâchement (long : fait à 0,5 s)
             if (now_s() - g_held.t >= VERY_LONG_S) loop_key(k, key, 4);
@@ -3626,7 +3648,7 @@ void cap_key(pb_ctl *k, int page, int key, bool down)
     if (page == 1) {
         if (down) {
             g_held = {page, key, now_s(), now_s() + 0.4, false};
-            if (!drum_waits(key)) drum_key(k, key, 0);
+            if (!drum_waits(key) || key == 5) drum_key(k, key, 0);   // Fill : dès l'appui
         } else if (g_held.page == page && g_held.key == key) {
             if (drum_waits(key) && !g_held.long_done) drum_key(k, key, 1);
             g_held = Held();
