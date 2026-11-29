@@ -98,7 +98,6 @@ struct Loop {
     uint32_t rec_d = 0;     // délai du trajet au moment de l'enregistrement
     bool keep_muted = false; // muette au dernier Stop : le reste au prochain Play
     bool waiting = false;    // SooperLooper attend le tour (superposition calée : l'état ne change pas)
-    int qsent = -1;          // calage envoyé à SooperLooper : 1 tour, 3 boucle (-1 : à envoyer)
     int layers = 0;          // couches : 1 = la prise de départ, +1 par superposition
     int redo = 0;            // couches annulées qu'on peut refaire
 };
@@ -254,8 +253,10 @@ void sl_refresh()
     if ((int)g_loops.size() != n) {
         g_loops.assign(n, Loop{});
         say("SooperLooper : %d boucles", n);
-        for (int i = 0; i < n; i++)                    // superposition calée sur le tour, comme Rec
-            sl_send("/sl/" + std::to_string(i) + "/set", {"overdub_quantized"}, {1.0f});
+        for (int i = 0; i < n; i++) {                  // superposition : le pont la cale sur la boucle
+            sl_send("/sl/" + std::to_string(i) + "/set", {"overdub_quantized"}, {0.0f});
+            sl_send("/sl/" + std::to_string(i) + "/set", {"quantize"}, {1.0f});   // Rec : sur le tour
+        }
         restore = true;
     }
     bool changed = false;
@@ -307,18 +308,6 @@ void sl_refresh()
         }
         return ++seen >= 3 * n + (g_sel >= 0 && g_sel < n ? 1 : 0);
     });
-    /* Calage : boucle vide = sur le tour (l'enregistrement part au début du
-     * tour) ; boucle pleine = sur la boucle (une superposition commence et
-     * finit au début de la boucle). Pas pendant un enregistrement. */
-    for (int i = 0; i < n; i++) {
-        Loop &L = g_loops[i];
-        if (L.state == 1 || L.state == SL_RECORD || L.state == 3) continue;
-        const int want = L.len > 0 ? 3 : 1;
-        if (L.qsent != want) {
-            sl_send("/sl/" + std::to_string(i) + "/set", {"quantize"}, {(float)want});
-            L.qsent = want;
-        }
-    }
     if (restore) restore_state();
     if (changed) save_state();
     publish_states();
@@ -3405,11 +3394,28 @@ bool drum_waits(int key) { return key == 3 || key >= 5; }
  * à la fin du tour en cours. --- */
 bool g_loops_off = false;                          // Boucles on/off : toutes muettes
 int g_rec_arm = -1;                                // boucle à armer pendant le décompte (-1 : aucune)
+int g_dub_loop = -1;                               // superposition à commencer ou finir (-1 : aucune)
+double g_dub_at = -1;                              // ... sur ce temps (début de la boucle)
 double g_rec_arm_t = 0;
 
-/* Pendant le décompte : armer l'enregistrement dès que le transport roule. */
+/* Superposition commencée ou finie maintenant (une couche de plus au début). */
+void dub_now(int i)
+{
+    if (i < 0 || i >= (int)g_loops.size()) return;
+    if (g_loops[i].state != 5) { g_loops[i].layers++; g_loops[i].redo = 0; }
+    sl_send("/sl/" + std::to_string(i) + "/hit", {"overdub"});
+    g_refresh_now = true;
+}
+
+/* Pendant le décompte : armer l'enregistrement dès que le transport roule ;
+ * superposition demandée : l'envoyer au début de la boucle. */
 void rec_arm_tick()
 {
+    if (g_dub_loop >= 0) {
+        double now_b, bpb, beat_s;
+        if (!transport_rolling() || !transport_beats(now_b, bpb, beat_s)) g_dub_loop = -1;   // arrêté : abandon
+        else if (now_b >= g_dub_at - 0.004 / beat_s) { dub_now(g_dub_loop); g_dub_loop = -1; }
+    }
     if (g_rec_arm < 0) return;
     double now_b, bpb, beat_s;
     if (!transport_rolling() || !transport_beats(now_b, bpb, beat_s)) {
@@ -3447,11 +3453,16 @@ std::string loop_rec()
         sl_send(hit, {"record"});                      // pas de structure : part sur la mesure 1
         return "enregistrement dès la mesure 1" + n + " ; " + play_from_start();
     }
-    if (L.state != 5) {                                // une nouvelle couche commence
-        g_loops[g_sel].layers++;
-        g_loops[g_sel].redo = 0;
+    if (g_dub_loop == g_sel) { g_dub_loop = -1; return "superposition annulée" + n; }   // 2e appui pendant l'attente
+    double now_b, bpb, beat_s;
+    if (transport_rolling() && transport_beats(now_b, bpb, beat_s) && g_sel_phase_ok && g_sel_loop_beats >= 1) {
+        /* Au prochain début de la boucle (au moins 50 ms plus tard). */
+        double at = g_sel_phase_b + std::ceil((now_b + 0.05 / beat_s - g_sel_phase_b) / g_sel_loop_beats) * g_sel_loop_beats;
+        g_dub_loop = g_sel;
+        g_dub_at = at;
+        return (L.state == 5 ? "fin de superposition" : "superposition") + std::string(" au début de la boucle") + n;
     }
-    sl_send(hit, {"overdub"});
+    dub_now(g_sel);                                    // à l'arrêt, ou boucle pas encore repérée : tout de suite
     return (L.state == 5 ? "fin de superposition" : "superposition") + n;
 }
 
@@ -3489,6 +3500,7 @@ void loop_key(pb_ctl *k, int key, int when)
     switch (key) {
     case 0: case 1:                                    // Loop ◀ ▶
         if (when == 0) {
+            g_dub_loop = -1;
             select_loop((uint32_t)((g_sel + (key ? 1 : n - 1)) % n + 1));
             r = "boucle " + std::to_string(g_sel + 1);
         }
@@ -3538,7 +3550,7 @@ void loop_page_key(pb_ctl *k, int key, bool down)
 void paint_loop_page()
 {
     const bool ok = g_sl_ok && g_sel >= 0 && g_sel < (int)g_loops.size();
-    const uint8_t st = ok ? map_state(g_loops[g_sel]) : (uint8_t)PB_LS_OFFLINE;
+    const uint8_t st = !ok ? (uint8_t)PB_LS_OFFLINE : g_dub_loop == g_sel ? (uint8_t)PB_LS_WAIT : map_state(g_loops[g_sel]);
     const bool blink = std::fmod(now_s(), 0.5) < 0.25;
     uint32_t rec = C_OFF, play = C_OFF;
     switch (st) {
@@ -3570,7 +3582,7 @@ void paint_loop_page()
 int loop_page_sig()
 {
     const bool ok = g_sl_ok && g_sel >= 0 && g_sel < (int)g_loops.size();
-    const int st = ok ? (int)map_state(g_loops[g_sel]) : (int)PB_LS_OFFLINE;
+    const int st = !ok ? (int)PB_LS_OFFLINE : g_dub_loop == g_sel ? (int)PB_LS_WAIT : (int)map_state(g_loops[g_sel]);
     int with = 0;
     for (const Loop &L : g_loops) with += L.len > 0;
     const int blink = st == PB_LS_WAIT && std::fmod(now_s(), 0.5) < 0.25;

@@ -114,9 +114,9 @@ for i in range(8):
     c.send_message(f"/sl/{i}/set", ["sync", 1])
     c.send_message(f"/sl/{i}/set", ["quantize", 1])   # cycle
     c.send_message(f"/sl/{i}/set", ["round", 1])
-    c.send_message(f"/sl/{i}/set", ["overdub_quantized", 1])   # superposition calée sur le tour aussi
+    c.send_message(f"/sl/{i}/set", ["overdub_quantized", 0])   # superposition : le pont la cale sur la boucle
 PY
-  echo "  SooperLooper : synchro Jack/Host, quantize cycle, round, overdub calé, 8 croches/cycle"
+  echo "  SooperLooper : synchro Jack/Host, quantize cycle, round, 8 croches/cycle"
 }
 
 # Hydrogen en mode Pattern (pas Song), par son OSC (port 9000, activé dans
