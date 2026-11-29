@@ -391,7 +391,18 @@ qui suit sa page de départ).
   finit la mesure du fill. Intro et outro : pas de boucle par défaut.
 - Couleurs : vide pâle, en attente du 1 orange clignotant, enregistrement
   rouge, superposition jaune, lecture vert, muette bleu.
-- **Fait (étape 1)** : boutons 1 et 2 = **Loop ◀ ▶** (boucle choisie à la
+- **Fait (étape 2, 2026-11-29)** : boutons 1 et 2 = **Part ◀ ▶** ; la boucle
+  choisie suit la partie (Verse 1, Pre-Chorus 2, Chorus 3, Bridge 4, autres
+  noms 5 ou 6 ; intro et outro sans boucle). Le séquenceur appelle
+  `loops_part_change` à chaque barre : l'ancienne boucle `pause_on`, la
+  nouvelle `trigger` pile sur le 1 (muette si elle l'était). Play ne lance
+  que la boucle de la partie de départ. SooperLooper est calé sur la
+  **mesure** (quantize cycle = 1 mesure, round, overdub_quantized) ; le pont
+  choisit la mesure (début de phrase de la partie, début de la boucle) et
+  envoie l'ordre pendant la mesure d'avant (`LoopAct`).
+- **À faire un jour** : une **boucle globale** qui joue par-dessus toutes les
+  parties (nappe, bourdon, percussion), sur une des deux boucles libres.
+- Étape 1 (remplacée) : boutons 1 et 2 = **Loop ◀ ▶** (boucle choisie à la
   main), bouton 4 (→ SAVES) à venir, bouton 5 (→ DRUM) **bat le tempo**
   (pâle entre les temps, éclair blanc à chaque temps, rouge sur le 1 ; à
   l'arrêt : au tempo réglé, sans 1). Annuler un Rec en attente : 2e appui

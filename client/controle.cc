@@ -253,9 +253,10 @@ void sl_refresh()
     if ((int)g_loops.size() != n) {
         g_loops.assign(n, Loop{});
         say("SooperLooper : %d boucles", n);
-        for (int i = 0; i < n; i++) {                  // superposition : le pont la cale sur la boucle
-            sl_send("/sl/" + std::to_string(i) + "/set", {"overdub_quantized"}, {0.0f});
-            sl_send("/sl/" + std::to_string(i) + "/set", {"quantize"}, {1.0f});   // Rec : sur le tour
+        for (int i = 0; i < n; i++) {                  // tout calé sur la mesure (le pont choisit laquelle)
+            sl_send("/sl/" + std::to_string(i) + "/set", {"overdub_quantized"}, {1.0f});
+            sl_send("/sl/" + std::to_string(i) + "/set", {"quantize"}, {1.0f});
+            sl_send("/sl/" + std::to_string(i) + "/set", {"round"}, {1.0f});
         }
         restore = true;
     }
@@ -753,6 +754,15 @@ const std::vector<int> &phrase_of(int part);
 void intro_fix();
 void demo_rewind();
 
+/* Boucles par partie (page LOOP, plus bas). */
+void loops_stopped();
+int part_loop(int pi);
+int phrase_ticks(const std::vector<int> &ph);
+void select_loop(uint32_t v);
+extern int g_lp_part;
+extern double g_part_start, g_phrase_len;
+extern bool g_loops_off;
+
 /* Arrête tout et normalise ce qui doit l'être. */
 std::string stop_all()
 {
@@ -771,6 +781,7 @@ std::string stop_all()
     }
     transport_stop_and_pause();
     seq_stopped();
+    loops_stopped();
     usleep(30000);
     const uint32_t D = g_cfg.comp_frames ? g_cfg.comp_frames() : 0;
     int done = 0;
@@ -798,17 +809,33 @@ std::string play_from_start(bool drums_only = false)
     jack_transport_locate(g_cfg.client, 0);
     usleep(30000);
     int n = 0;
-    for (size_t i = 0; i < g_loops.size() && !drums_only; i++)
-        if (g_loops[i].len > 0) {
-            sl_send("/sl/" + std::to_string(i) + "/hit", {"trigger"});
-            n++;
-        }
+    loops_stopped();
+    if (!g_seq.active) {                               // pas de batterie structurée : toutes les boucles
+        for (size_t i = 0; i < g_loops.size() && !drums_only; i++)
+            if (g_loops[i].len > 0) {
+                sl_send("/sl/" + std::to_string(i) + "/hit", {"trigger"});
+                n++;
+            }
+    }
     /* Hydrogen en mode Pattern (et le groove retenu) à chaque départ : au
      * démarrage de la session, il ignore la commande tant qu'aucun morceau
      * n'est chargé (« No song set yet ») et reste alors en mode Song. */
     if (h2_listening()) {
         h2_float("/Hydrogen/SONG_MODE_ACTIVATION", 0.0f);
-        if (g_seq.active) seq_start();               // intro / décompte, puis la partie
+        if (g_seq.active) {
+            seq_start();                               // intro / décompte, puis la partie
+            if (!drums_only && !g_seq.in_once) {       // pas d'intro : la boucle de la partie part avec
+                const int nl = part_loop(g_seq.loop_part);
+                if (nl >= 0 && nl < (int)g_loops.size() && g_loops[nl].len > 0) {
+                    sl_send("/sl/" + std::to_string(nl) + "/hit", {"trigger"});
+                    n++;
+                }
+                g_lp_part = g_seq.loop_part;
+                g_part_start = 0;
+                g_phrase_len = g_seq.loop.empty() ? 0 : phrase_ticks(g_seq.loop) / 48.0;
+                if (nl >= 0) select_loop((uint32_t)(nl + 1));
+            }
+        }
         else if (g_pattern >= 0) h2_float("/Hydrogen/SELECT_ONLY_NEXT_PATTERN", (float)g_pattern);
     }
     usleep(40000);                         // laisser SooperLooper armer les boucles
@@ -820,7 +847,7 @@ std::string play_from_start(bool drums_only = false)
         if (drums_only) break;
         if (delay) usleep(delay);
         for (size_t i = 0; i < g_loops.size(); i++)
-            if (g_loops[i].len > 0 && g_loops[i].keep_muted) sl_send("/sl/" + std::to_string(i) + "/hit", {"mute_on"});
+            if (g_loops[i].len > 0 && (g_loops[i].keep_muted || g_loops_off)) sl_send("/sl/" + std::to_string(i) + "/hit", {"mute_on"});
     }
     return "ok play (mesure 1, " + std::to_string(n) + " boucle(s))";
 }
@@ -1590,10 +1617,10 @@ void seq_cycle(const std::vector<int> &ph)
     if (ph.empty()) return;
     apply_cycle(ph[0]);                                // temps par mesure de pb_timebase
     const int ticks = phrase_ticks(ph);
-    if (ticks > 0 && (ticks % 192 == 0 || ticks % 144 == 0)) {
-        sl_send("/set", {"eighth_per_cycle"}, {(float)(ticks / 24)});
-        g_cycle_beats = ticks / 48.0;                  // 48 ticks par temps
-    }
+    /* Le tour de SooperLooper reste la mesure (apply_cycle) : le pont choisit
+     * lui-même sur quelle mesure partir (début de phrase, de partie, de
+     * boucle) et envoie l'ordre pendant la mesure d'avant. */
+    if (ticks > 0 && (ticks % 192 == 0 || ticks % 144 == 0)) g_cycle_beats = ticks / 48.0;   // la phrase, en temps
 }
 
 /* Prochaine barre (temps absolu), assez loin pour y arriver à temps. */
@@ -1724,6 +1751,7 @@ std::string seq_fill()
 /* --- Batterie on/off, Break, Crash, Batterie légère, Fill long (§7.7) --- */
 void paint_page();
 void paint_loop_page();
+void loops_part_change(int want, double t);
 void rec_arm_tick();                               // Rec à l'arrêt : armer pendant le décompte
 bool g_drum_off = false;                           // batterie coupée (MUTE d'Hydrogen)
 double g_drum_on_at = -1;                          // remise du son demandée : sur ce temps (barre)
@@ -2342,6 +2370,10 @@ void seq_tick()
     g_seq.item_start = t;
     g_seq.item_len = size_beats(abs);
     g_refresh_now = true;
+    /* Boucles : intro et outro sans boucle ; fill, transition, break : la
+     * boucle de la partie continue ; sinon celle de la partie qui joue. */
+    const int want = g_seq.in_once ? (g_seq.once_kind == 1 || g_seq.once_kind == 7 ? -1 : g_lp_part) : g_seq.loop_part;
+    loops_part_change(want, t);
 }
 
 /* Intro ▶ : intro suivante de la liste (Metronome, A, B…, sans Off), montrée
@@ -3415,39 +3447,138 @@ bool drum_waits(int key) { return key == 3 || key >= 5; }
  * début du prochain tour (= la phrase de la batterie) et le 2e appui finit
  * à la fin du tour en cours. --- */
 bool g_loops_off = false;                          // Boucles on/off : toutes muettes
-int g_rec_arm = -1;                                // boucle à armer pendant le décompte (-1 : aucune)
-int g_dub_loop = -1;                               // superposition à commencer ou finir (-1 : aucune)
-double g_dub_at = -1;                              // ... sur ce temps (début de la boucle)
-double g_rec_arm_t = 0;
+double g_rec_arm_t = 0;                            // dernier Rec à l'arrêt (le transport doit partir)
 
-/* Superposition commencée ou finie maintenant (une couche de plus au début). */
-void dub_now(int i)
+/* Une boucle par partie de la batterie (docs/controle.md, §7.2 bis, étape 2).
+ * Intro et outro : pas de boucle. */
+int g_lp_part = -1;                                // partie dont la boucle joue (-1 : aucune)
+double g_part_start = 0;                           // début de cette partie (temps du transport)
+double g_phrase_len = 0;                           // sa phrase, en temps
+
+int part_loop(int pi)
+{
+    if (pi < 0 || pi >= (int)g_song.parts.size()) return -1;
+    const std::string &n = g_song.parts[pi];
+    if (n == "Verse") return 0;
+    if (n == "Pre-Chorus") return 1;
+    if (n == "Chorus") return 2;
+    if (n == "Bridge") return 3;
+    return std::min(4 + pi % 2, (int)PB_CTL_LOOPS - 1);   // autres noms (packs de grooves)
+}
+
+/* Actions prévues par le pont. quantized : envoyée pendant la mesure d'avant
+ * (SooperLooper, calé sur la mesure, la fait pile sur le 1 visé) ; sinon au
+ * temps exact (trigger, pause, mute). */
+struct LoopAct { int loop; std::string hit; double at; bool quantized; };
+std::vector<LoopAct> g_acts;
+
+void act_at(int loop, const std::string &hit, double at, bool quantized)
+{
+    if (loop >= 0) g_acts.push_back({loop, hit, at, quantized});
+}
+
+bool act_pending(int loop)                         // Rec ou superposition en attente du pont
+{
+    for (const LoopAct &a : g_acts)
+        if (a.loop == loop && (a.hit == "record" || a.hit == "overdub")) return true;
+    return false;
+}
+
+void acts_cancel(int loop)
+{
+    std::vector<LoopAct> keep;
+    for (const LoopAct &a : g_acts)
+        if (a.loop != loop || (a.hit != "record" && a.hit != "overdub")) keep.push_back(a);
+    g_acts.swap(keep);
+}
+
+void hit_now(int i, const std::string &hit)
 {
     if (i < 0 || i >= (int)g_loops.size()) return;
-    if (g_loops[i].state != 5) { g_loops[i].layers++; g_loops[i].redo = 0; }
-    sl_send("/sl/" + std::to_string(i) + "/hit", {"overdub"});
+    if (hit == "overdub" && g_loops[i].len > 0 && g_loops[i].state != 5) { g_loops[i].layers++; g_loops[i].redo = 0; }
+    sl_send("/sl/" + std::to_string(i) + "/hit", {hit});
     g_refresh_now = true;
 }
 
-/* Pendant le décompte : armer l'enregistrement dès que le transport roule ;
- * superposition demandée : l'envoyer au début de la boucle. */
+/* À chaque tour : envoyer les actions dues. Arrêt : tout est abandonné. */
 void rec_arm_tick()
 {
-    if (g_dub_loop >= 0) {
-        double now_b, bpb, beat_s;
-        if (!transport_rolling() || !transport_beats(now_b, bpb, beat_s)) g_dub_loop = -1;   // arrêté : abandon
-        else if (now_b >= g_dub_at - 0.004 / beat_s) { dub_now(g_dub_loop); g_dub_loop = -1; }
-    }
-    if (g_rec_arm < 0) return;
+    if (g_acts.empty()) return;
     double now_b, bpb, beat_s;
     if (!transport_rolling() || !transport_beats(now_b, bpb, beat_s)) {
-        if (now_s() - g_rec_arm_t > 2.0) g_rec_arm = -1;   // jamais parti (ou arrêté) : abandon
+        if (now_s() - g_rec_arm_t > 2.0) g_acts.clear();
         return;
     }
-    if (now_b < 0.25) return;
-    if (g_rec_arm < (int)g_loops.size()) sl_send("/sl/" + std::to_string(g_rec_arm) + "/hit", {"record"});
-    g_rec_arm = -1;
+    std::vector<LoopAct> keep;
+    for (const LoopAct &a : g_acts) {
+        const double send = a.quantized ? a.at - 0.5 : a.at - 0.004 / beat_s;
+        if (now_b >= send) hit_now(a.loop, a.hit);
+        else keep.push_back(a);
+    }
+    g_acts.swap(keep);
+}
+
+/* Prochain début de phrase de la partie en cours (sinon la prochaine mesure),
+ * assez loin pour envoyer l'ordre pendant la mesure d'avant. */
+double next_phrase(double now_b, double bpb)
+{
+    const double lead = 0.55;
+    if (g_lp_part >= 0 && g_phrase_len >= 1)
+        return g_part_start + std::ceil((now_b + lead - g_part_start) / g_phrase_len - 1e-9) * g_phrase_len;
+    return std::ceil((now_b + lead) / bpb - 1e-9) * bpb;
+}
+
+/* Prochain début de la boucle choisie (relancée au début de sa partie). */
+double next_loop_start(double now_b, double beat_s, bool &ok)
+{
+    ok = false;
+    if (g_sel < 0 || g_sel >= (int)g_loops.size() || g_loops[g_sel].len <= 0) return 0;
+    const double lb = std::round(g_loops[g_sel].len / beat_s);
+    if (lb < 1) return 0;
+    double base;
+    if (g_lp_part >= 0 && part_loop(g_lp_part) == g_sel) base = g_part_start;
+    else if (g_sel_phase_ok) base = g_sel_phase_b;
+    else return 0;
+    ok = true;
+    return base + std::ceil((now_b + 0.55 - base) / lb - 1e-9) * lb;
+}
+
+/* Changement de partie (appelé par le séquenceur juste avant la barre t) :
+ * l'ancienne boucle s'arrête, celle de la nouvelle repart à son début. */
+void loops_part_change(int want, double t)
+{
+    if (want == g_lp_part) return;
+    if (g_lp_part >= 0) {
+        const int o = part_loop(g_lp_part);
+        if (o >= 0 && o < (int)g_loops.size()) {
+            acts_cancel(o);
+            const Loop &L = g_loops[o];
+            if (L.state == SL_RECORD) hit_now(o, "record");     // l'enregistrement finit sur cette barre
+            else if (L.state == 5) hit_now(o, "overdub");       // la superposition aussi
+            if (L.len > 0) act_at(o, "pause_on", t, false);
+        }
+    }
+    if (want >= 0) {
+        const int nl = part_loop(want);
+        if (nl >= 0 && nl < (int)g_loops.size()) {
+            if (g_loops[nl].len > 0) {
+                act_at(nl, "trigger", t, false);
+                if (g_loops[nl].keep_muted || g_loops_off)    // muette : le reste (répété : SooperLooper
+                    for (double d : {0.02, 0.06, 0.15}) act_at(nl, "mute_on", t + d, false);   // l'efface au départ)
+            }
+            select_loop((uint32_t)(nl + 1));
+        }
+        g_part_start = t;
+        g_phrase_len = g_seq.loop.empty() ? 0 : phrase_ticks(g_seq.loop) / 48.0;
+    }
+    g_lp_part = want;
     g_refresh_now = true;
+}
+
+void loops_stopped()                               // Stop : plus de partie, rien de prévu
+{
+    g_lp_part = -1;
+    g_acts.clear();
 }
 
 std::string loop_rec()
@@ -3456,37 +3587,41 @@ std::string loop_rec()
     const Loop &L = g_loops[g_sel];
     const std::string hit = "/sl/" + std::to_string(g_sel) + "/hit";
     const std::string n = " (boucle " + std::to_string(g_sel + 1) + ")";
-    if (L.state == 1) { sl_send(hit, {"undo_all"}); return "enregistrement annulé" + n; }     // en attente du départ
-    if (L.state == SL_RECORD || L.state == 3) { sl_send(hit, {"record"}); return "fin à la fin du tour" + n; }
+    if (act_pending(g_sel)) { acts_cancel(g_sel); return "annulé" + n; }                 // 2e appui pendant l'attente
+    if (L.state == 1) { sl_send(hit, {"undo_all"}); return "enregistrement annulé" + n; }     // SooperLooper attend encore
+    double now_b, bpb, beat_s;
+    const bool rolling = transport_rolling() && transport_beats(now_b, bpb, beat_s);
+    if (L.state == SL_RECORD || L.state == 3) {        // fin : au prochain début de phrase
+        if (!rolling) { sl_send(hit, {"record"}); return "fin d'enregistrement" + n; }
+        act_at(g_sel, "record", next_phrase(now_b, bpb), true);
+        return "fin à la fin de la phrase" + n;
+    }
     if (L.len <= 0) {
-        if (transport_rolling()) { sl_send(hit, {"record"}); return "enregistrement au prochain tour" + n; }
+        if (rolling) {
+            act_at(g_sel, "record", next_phrase(now_b, bpb), true);
+            return "enregistrement au prochain début de phrase" + n;
+        }
         if (g_seq.active && g_silence_abs >= 0 && !g_seq.loop.empty()) {
-            /* À l'arrêt : un tour de décompte (clic du métronome, sans batterie),
-             * puis l'enregistrement part avec la partie. Armé juste après le
-             * départ : SooperLooper attend alors la fin du tour. */
+            /* À l'arrêt : une phrase de décompte (clic du métronome, sans
+             * batterie), puis la batterie et l'enregistrement partent ensemble. */
             const bool three = std::fabs(size_beats(g_seq.loop[0]) - 3.0) < 0.01;
             const int bars = std::max(1, (int)std::lround(phrase_ticks(g_seq.loop) / (three ? 144.0 : 192.0)));
+            const int sel = g_sel;
             g_count_in = bars;
-            g_rec_arm = g_sel;
-            g_rec_arm_t = now_s();
             const std::string play = play_from_start();
+            act_at(sel, "record", bars * (three ? 3.0 : 4.0), true);
+            g_rec_arm_t = now_s();
             return "décompte de " + std::to_string(bars) + " mesure(s), puis enregistrement" + n + " ; " + play;
         }
         sl_send(hit, {"record"});                      // pas de structure : part sur la mesure 1
         return "enregistrement dès la mesure 1" + n + " ; " + play_from_start();
     }
-    if (g_dub_loop == g_sel) { g_dub_loop = -1; return "superposition annulée" + n; }   // 2e appui pendant l'attente
-    if (!transport_rolling()) return "à l'arrêt : lance la lecture (A) d'abord" + n;     // pas de superposition dans le vide
-    double now_b, bpb, beat_s;
-    if (transport_rolling() && transport_beats(now_b, bpb, beat_s) && g_sel_phase_ok && g_sel_loop_beats >= 1) {
-        /* Au prochain début de la boucle (au moins 50 ms plus tard). */
-        double at = g_sel_phase_b + std::ceil((now_b + 0.05 / beat_s - g_sel_phase_b) / g_sel_loop_beats) * g_sel_loop_beats;
-        g_dub_loop = g_sel;
-        g_dub_at = at;
-        return (L.state == 5 ? "fin de superposition" : "superposition") + std::string(" au début de la boucle") + n;
-    }
-    dub_now(g_sel);                                    // à l'arrêt, ou boucle pas encore repérée : tout de suite
-    return (L.state == 5 ? "fin de superposition" : "superposition") + n;
+    if (!rolling) return "à l'arrêt : lance la lecture (A) d'abord" + n;   // pas de superposition dans le vide
+    bool ok;
+    const double at = next_loop_start(now_b, beat_s, ok);
+    if (!ok) { hit_now(g_sel, "overdub"); return "superposition" + n; }    // boucle pas encore repérée : à la mesure
+    act_at(g_sel, "overdub", at, true);
+    return (L.state == 5 ? "fin de superposition" : "superposition") + std::string(" au début de la boucle") + n;
 }
 
 std::string loops_toggle()
@@ -3519,13 +3654,10 @@ std::string loops_clear_all()
 void loop_key(pb_ctl *k, int key, int when)
 {
     std::string r;
-    const int n = g_loops.empty() ? (int)PB_CTL_LOOPS : (int)g_loops.size();
     switch (key) {
-    case 0: case 1:                                    // Loop ◀ ▶
+    case 0: case 1:                                    // Part ◀ ▶ : la boucle choisie suit la partie
         if (when == 0) {
-            g_dub_loop = -1;
-            select_loop((uint32_t)((g_sel + (key ? 1 : n - 1)) % n + 1));
-            r = "boucle " + std::to_string(g_sel + 1);
+            r = drum_button(k, key ? PB_DBTN_PART_NEXT : PB_DBTN_PART_PREV);   // Part ◀ ▶ (la boucle suit)
         }
         break;
     case 2:                                            // Effacer (long : la boucle ; très long : toutes)
@@ -3573,7 +3705,7 @@ void loop_page_key(pb_ctl *k, int key, bool down)
 void paint_loop_page()
 {
     const bool ok = g_sl_ok && g_sel >= 0 && g_sel < (int)g_loops.size();
-    const uint8_t st = !ok ? (uint8_t)PB_LS_OFFLINE : g_dub_loop == g_sel ? (uint8_t)PB_LS_WAIT : map_state(g_loops[g_sel]);
+    const uint8_t st = !ok ? (uint8_t)PB_LS_OFFLINE : act_pending(g_sel) ? (uint8_t)PB_LS_WAIT : map_state(g_loops[g_sel]);
     const bool blink = std::fmod(now_s(), 0.5) < 0.25;
     uint32_t rec = C_OFF, play = C_OFF;
     switch (st) {
@@ -3605,7 +3737,7 @@ void paint_loop_page()
 int loop_page_sig()
 {
     const bool ok = g_sl_ok && g_sel >= 0 && g_sel < (int)g_loops.size();
-    const int st = !ok ? (int)PB_LS_OFFLINE : g_dub_loop == g_sel ? (int)PB_LS_WAIT : (int)map_state(g_loops[g_sel]);
+    const int st = !ok ? (int)PB_LS_OFFLINE : act_pending(g_sel) ? (int)PB_LS_WAIT : (int)map_state(g_loops[g_sel]);
     int with = 0;
     for (const Loop &L : g_loops) with += L.len > 0;
     const int blink = st == PB_LS_WAIT && std::fmod(now_s(), 0.5) < 0.25;
@@ -3723,15 +3855,24 @@ void cap_tick(pb_ctl *k)
     }
     if (g_cap_page == 1 || g_cap_page == 4) {          // bouton qui bat le tempo (Tap, → DRUM)
         /* LOOP : début de la boucle choisie (sinon le tour) ; DRUM : la mesure. */
-        const bool on_loop = g_cap_page == 4 && g_sel_phase_ok && g_sel >= 0 && g_sel < (int)g_loops.size() &&
-                             g_loops[g_sel].len > 0;
-        const int f = on_loop ? beat_flash_now(g_sel_loop_beats, g_sel_phase_b)
-                              : beat_flash_now(g_cap_page == 4 ? g_cycle_beats : 0);
+        double lb = g_cap_page == 4 ? g_cycle_beats : 0, off = 0;
+        double nb, bp, bs;
+        if (g_cap_page == 4 && g_sel >= 0 && g_sel < (int)g_loops.size() && transport_beats(nb, bp, bs)) {
+            const bool mine = g_lp_part >= 0 && part_loop(g_lp_part) == g_sel;
+            if (g_loops[g_sel].len > 0 && mine) { lb = std::round(g_loops[g_sel].len / bs); off = g_part_start; }
+            else if (g_loops[g_sel].len > 0 && g_sel_phase_ok) { lb = g_sel_loop_beats; off = g_sel_phase_b; }
+            else if (mine && g_phrase_len >= 1) { lb = g_phrase_len; off = g_part_start; }   // vide : la phrase
+        }
+        const int f = beat_flash_now(lb, off);
         if (f != g_beat_flash) {
             g_beat_flash = f;
             if (g_cap_page == 1) cap_led(1, beat_color(g_h2_metro == 1 ? C_GREEN : C_WHITE));
             else cap_led(5, beat_color(C_WHITE));
         }
+    }
+    if (g_cap_page == 4 && g_seq.active && g_lp_part < 0) {   // à l'arrêt ou intro : la partie qui vient
+        const int nl = part_loop(g_seq.part);
+        if (nl >= 0 && nl != g_sel) select_loop((uint32_t)(nl + 1));
     }
     if (g_cap_page == 4) {                             // état des boucles, clignotement de l'attente
         static int sig_seen = -1;

@@ -44,12 +44,17 @@ Tes liaisons dans PiPedal (CC 1 à 10, canal 1). Les DEL suivent PiPedal :
 
 | | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
-| **Haut** | « Loop< » boucle ◀ | « Loop> » boucle ▶ | « Clear » *(long : la boucle ; très long : toutes)* | « Saves » *(à venir)* | « Drum » → DRUM |
+| **Haut** | « Part< » partie ◀ | « Part> » partie ▶ | « Clear » *(long : la boucle ; très long : toutes)* | « Saves » *(à venir)* | « Drum » → DRUM |
 | **Bas** | « Rec » Rec / Dub | « Play » Play / Mute | « Undo » *(long : Redo)* | « Fill » *(long : Break)* | « Loops » boucles on/off *(long : batterie on/off)* |
 
-- **Rec sur une boucle vide** : enregistre à partir du début du prochain tour
-  (le tour = la phrase de la batterie) ; 2e appui : fin à la fin du tour en
-  cours. **À l'arrêt** : un tour de décompte (clic du métronome, sans
+- **Une boucle par partie** : Verse = boucle 1, Pre-Chorus = 2, Chorus = 3,
+  Bridge = 4 (intro et outro : pas de boucle). Les boutons 1 et 2 (et B)
+  changent de partie ; la boucle choisie suit. Au changement de partie, la
+  boucle de l'ancienne s'arrête pile sur le 1 et celle de la nouvelle **repart
+  à son début** ; partie sans boucle : batterie seule. Pendant un fill ou un
+  break, la boucle continue.
+- **Rec sur une boucle vide** : enregistre à partir du prochain début de
+  phrase de la partie ; 2e appui : fin à la fin de la phrase en cours. **À l'arrêt** : un tour de décompte (clic du métronome, sans
   batterie), puis la batterie et l'enregistrement partent ensemble.
 - **Rec sur une boucle pleine** : superposition, qui commence **au début de la
   boucle** ; 2e appui : elle finit au début de la boucle. Le pont fait ce
@@ -128,7 +133,6 @@ jusque-là). Sans appui : session complète, carte et Wi-Fi inchangés.
 
 ## À venir
 
-- LOOP, étape 2 : une boucle par partie de la batterie (Loop ◀ ▶ deviennent
-  Part ◀ ▶).
+- Boucle globale par-dessus toutes les parties (un jour).
 - SAVES (page 6) : sauver et recharger un morceau (batterie + boucles).
 - Mode libre, écran OLED, installateur pour un Pi neuf.

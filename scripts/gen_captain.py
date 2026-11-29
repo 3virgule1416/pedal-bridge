@@ -26,7 +26,7 @@ PAGES = {
     1: ("DRUM", 21, ["Tap", "BPM-", "BPM+", "Brwse", "Exit", "Fill", "Var<", "Var>", "Part<", "Drum"]),
     2: ("BROWSE", 31, ["Styl<", "Styl>", "Type<", "Type>", "Exit", "Beat<", "Beat>", "Part<", "Part>", "Metr"]),
     3: ("PARTS", 41, ["Intr", "Vers", "PreC", "Chor", "Exit", "Brdg", "Outr", "AutF", "Back", "Next"]),
-    4: ("LOOP", 51, ["Loop<", "Loop>", "Clear", "Saves", "Drum", "Rec", "Play", "Undo", "Fill", "Loops"]),
+    4: ("LOOP", 51, ["Part<", "Part>", "Clear", "Saves", "Drum", "Rec", "Play", "Undo", "Fill", "Loops"]),
     # Fenêtre de démarrage (pb_demarrage) : rien n'y est lié dans PiPedal.
     5: ("START", 61, ["Lock", "", "", "", "Wifi", "Pedal", "Pedal", "Pedal", "Pedal", "Pedal"]),
 }
