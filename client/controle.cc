@@ -3497,6 +3497,9 @@ void hit_now(int i, const std::string &hit)
     if (i < 0 || i >= (int)g_loops.size()) return;
     if (hit == "overdub" && g_loops[i].len > 0 && g_loops[i].state != 5) { g_loops[i].layers++; g_loops[i].redo = 0; }
     sl_send("/sl/" + std::to_string(i) + "/hit", {hit});
+    double now_b, bpb, beat_s;
+    if (transport_beats(now_b, bpb, beat_s))
+        say("Boucle %d : %s (mesure %d temps %.2f)", i + 1, hit.c_str(), (int)(now_b / bpb) + 1, std::fmod(now_b, bpb) + 1);
     g_refresh_now = true;
 }
 
