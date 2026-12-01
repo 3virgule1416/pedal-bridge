@@ -1960,6 +1960,22 @@ std::string seq_change(int part, int var, bool transition)
             if (size_beats(f) < bpb) at += bpb - size_beats(f);   // un fill court finit avec la mesure
         }
     }
+    /* La partie qui joue a une boucle : le changement attend la fin de son
+     * tour (la transition joue sur sa dernière mesure). */
+    {
+        const int ol = part_loop(g_lp_part);
+        double now_b, bpb2, beat_s;
+        if (g_lp_part >= 0 && ol >= 0 && ol < (int)g_loops.size() && g_loops[ol].len > 0 &&
+            transport_beats(now_b, bpb2, beat_s)) {
+            const double lb = std::round(g_loops[ol].len / beat_s);
+            if (lb >= 1) {
+                const double fill = g_seq.once.empty() ? 0 : size_beats(g_seq.once.front());
+                const double part_at = at + fill;      // où la nouvelle partie commencerait
+                const double t = g_part_start + std::ceil((part_at - g_part_start) / lb - 1e-9) * lb;
+                at = t - fill;
+            }
+        }
+    }
     g_seq.switch_at = at;
     return "ok vers " + g_song.parts[part] + " " + var_name(var);
 }
@@ -3558,14 +3574,14 @@ void loops_part_change(int want, double t)
             const Loop &L = g_loops[o];
             if (L.state == SL_RECORD) hit_now(o, "record");     // l'enregistrement finit sur cette barre
             else if (L.state == 5) hit_now(o, "overdub");       // la superposition aussi
-            if (L.len > 0) act_at(o, "pause_on", t, false);
+            if (L.len > 0) act_at(o, "pause_on", t, true);   // calé sur la mesure : envoyé avant le 1
         }
     }
     if (want >= 0) {
         const int nl = part_loop(want);
         if (nl >= 0 && nl < (int)g_loops.size()) {
             if (g_loops[nl].len > 0) {
-                act_at(nl, "trigger", t, false);
+                act_at(nl, "trigger", t, true);              // calé sur la mesure : envoyé avant le 1
                 if (g_loops[nl].keep_muted || g_loops_off)    // muette : le reste (répété : SooperLooper
                     for (double d : {0.02, 0.06, 0.15}) act_at(nl, "mute_on", t + d, false);   // l'efface au départ)
             }
