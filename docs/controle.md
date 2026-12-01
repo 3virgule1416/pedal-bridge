@@ -402,6 +402,11 @@ qui suit sa page de départ).
   envoie l'ordre pendant la mesure d'avant (`LoopAct`).
 - **À faire un jour** : une **boucle globale** qui joue par-dessus toutes les
   parties (nappe, bourdon, percussion), sur une des deux boucles libres.
+- **À faire un jour** : **Écouter** (SAVES, bouton 8) : à l'arrêt, charger le
+  morceau et jouer toute la chanson une fois (ordre de la démo de BROWSE,
+  chaque partie au moins un tour de sa boucle : compter en tours de boucle,
+  pas en phrases), puis s'arrêter ; en jouant : refusé. Ni la RC-600 ni
+  l'Aeros ne l'ont.
 - Étape 1 (remplacée) : boutons 1 et 2 = **Loop ◀ ▶** (boucle choisie à la
   main), bouton 4 (→ SAVES) à venir, bouton 5 (→ DRUM) **bat le tempo**
   (pâle entre les temps, éclair blanc à chaque temps, rouge sur le 1 ; à

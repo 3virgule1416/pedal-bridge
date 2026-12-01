@@ -183,5 +183,7 @@ jusque-là). Sans appui : session complète, carte et Wi-Fi inchangés.
 ## À venir
 
 - Boucle globale par-dessus toutes les parties (un jour).
-- SAVES : « Écouter ».
+- SAVES, « Écouter » (bouton 8, un jour) : à l'arrêt, charger le morceau et
+  jouer toute la chanson une fois (ordre de la démo, chaque partie au moins
+  un tour de sa boucle), puis s'arrêter ; en jouant : refusé.
 - Mode libre, écran OLED, installateur pour un Pi neuf.
