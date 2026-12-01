@@ -2612,7 +2612,17 @@ std::string browse(pb_ctl *k, int level, int dir)
     std::string target;
     if (level == 2) {                                  // beats du même type
         std::vector<std::string> same;
-        for (const auto &r : songs) if (path_part(r, 1) == path_part(cur, 1)) same.push_back(r);
+        /* Beat tenu avec des boucles : seulement les beats de la même mesure
+         * (3/4 ou 4/4) que les boucles. */
+        const bool keep = g_keep_loops && loops_exist();
+        const auto three_of = [](const std::string &rel) {
+            const auto ix = g_index.find(rel);
+            return ix != g_index.end() && std::fabs(size_beats(ix->second.first) - 3.0) < 0.01;
+        };
+        const bool three_cur = three_of(cur);
+        for (const auto &r : songs)
+            if (path_part(r, 1) == path_part(cur, 1) && (!keep || r == cur || three_of(r) == three_cur)) same.push_back(r);
+        if (keep && same.size() <= 1) return "aucun autre beat de cette mesure dans ce type";
         const auto it = std::find(same.begin(), same.end(), cur);
         const int n = (int)same.size(), i = it == same.end() ? 0 : (int)(it - same.begin());
         target = same[((i + dir) % n + n) % n];

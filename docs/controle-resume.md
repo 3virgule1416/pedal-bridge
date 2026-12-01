@@ -149,7 +149,7 @@ On y va par « Saves » (LOOP, bouton 4) ; « Exit » revient sur LOOP.
 - **Changer de chanson** (Beat ◀ ▶) avec des boucles : elles sont **sauvées
   toutes seules** (« Rock 3 (auto) »), puis vidées ; en jouant, tout s'arrête
   d'abord. **Beat ◀ ▶ tenu** (BROWSE) : la batterie change, **les boucles
-  restent** (même mesure obligatoire, sinon sauvées et vidées).
+  restent** ; seuls les beats de la même mesure (3/4 ou 4/4) sont proposés.
 - **Tempo figé** tant qu'une boucle existe (BPM ±, Tap, Tempo refusés) ;
   Clear pour changer de tempo.
 
