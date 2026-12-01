@@ -3191,7 +3191,7 @@ std::string handle(const std::string &line)
  * Le pont écoute le Captain et le double switch de l'Axe en parallèle de
  * PiPedal et note chaque appui et relâchement avec sa durée. Aucune action
  * encore : PiPedal reçoit tout comme avant. */
-const double LONG_S = 0.5, VERY_LONG_S = 1.5;      // appui long, très long
+const double LONG_S = 0.5;                          // appui long
 
 /* Pages du Captain (captain/pageN.txt) : 0 PEDAL (PiPedal), 1 DRUM, 2 BROWSE,
  * 3 PARTS. Les pages du pont envoient sur le canal 2 : CC 21 + 10 × (page − 1)

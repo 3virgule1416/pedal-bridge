@@ -3,7 +3,7 @@
 Résumé de [controle.md](controle.md), état au 2026-11-29. Les noms entre
 guillemets sont ceux affichés sur l'écran du MIDI Captain.
 
-- **Court / long** : un appui long dure 0,5 s ; « très long », 1,5 s. Sur un
+- **Court / long** : un appui long dure 0,5 s. Sur un
   bouton qui a une action longue, l'action courte part au relâchement.
 - Tout ce qui touche la batterie ou les boucles part **au prochain 1** (la
   mesure suivante), sauf mention contraire.
