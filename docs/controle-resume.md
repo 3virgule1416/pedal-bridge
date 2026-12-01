@@ -187,4 +187,5 @@ jusque-là). Sans appui : session complète, carte et Wi-Fi inchangés.
   jouer toute la chanson une fois (ordre de la démo, chaque partie au moins
   un tour de sa boucle), puis s'arrêter ; en jouant : refusé.
 - Écran OLED, puis installateur pour un Pi neuf.
-- Un jour : mode libre (le tempo déduit de la première boucle).
+- Un jour : mode libre (le tempo déduit de la première boucle) ; chanson
+  programmée (tours fixés par partie, enchaînement tout seul).

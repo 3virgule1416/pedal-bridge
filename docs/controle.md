@@ -848,8 +848,10 @@ ou le gardien la remettent de toute façon).
 - **Écouter** dans SAVES (§7.2 bis).
 - **Mode libre** (§6 bis) : la RC-600 le fait (MEASURE), pas le duo
   BeatBuddy et Aeros (avec le BeatBuddy, l'Aeros prend son tempo).
-- **Sections sans batterie** (§9) : la batterie donne déjà la structure
-  (une boucle par partie).
+- **Chanson programmée** (§9) : nombre de tours fixé d'avance pour chaque
+  partie (Verse 4 tours, Chorus 2 tours…), le pont enchaîne tout seul ; sert
+  aussi à jouer sans batterie (Batterie off dès le départ). Aujourd'hui, B
+  change de partie au pied, comme le BeatBuddy et l'Aeros.
 
 ## 13. Questions ouvertes
 
