@@ -629,6 +629,16 @@ Les boucles déjà enregistrées ne s'étirent pas (« t. stretch » de SooperLo
 
 ## 8 bis. Stop, Play et chansons sauvegardées
 
+**Où repart Play** (décidé le 2026-11-30) : après **Stop (A)**, la même
+partie, sans intro (`g_start_plain`, pause de répétition) ; après la **fin
+de la chanson** (End, outro jouée : `g_song_ended`), du début, avec l'intro ;
+nouvelle chanson : du début ; PARTS : la partie choisie ; BROWSE : la démo
+repart au début ; Kit en jouant : la même partie.
+
+**Changement de partie avec des boucles** : si la partie qui joue a une
+boucle, le changement attend la fin de son tour (`seq_change`) ; la boucle de
+l'ancienne partie s'arrête et celle de la nouvelle repart pile sur le 1.
+
 | Situation (`pb_lag`) | Boucle vs batterie |
 |---|---|
 | Lecture continue après l'enregistrement | −22,67 ms (compensation appliquée) |

@@ -27,6 +27,14 @@ SAVES (à venir).
 | PEDAL | preset précédent | — | preset suivant | → LOOP |
 | LOOP, DRUM, BROWSE, PARTS | Play / Stop | End (outro, puis arrêt) | Part ▶ | page suivante du tour |
 
+- **Stop (A)** = pause de répétition : le prochain Play reprend **la même
+  partie**, sans intro, avec sa boucle.
+- **End (A long)** : l'outro, puis l'arrêt ; le prochain Play repart **du
+  début** (intro, puis la première partie). Nouvelle chanson : aussi du début.
+- **B (Part ▶)** : si la partie a une boucle, le changement attend la **fin de
+  la boucle** (la transition joue sur sa dernière mesure) ; sinon, la mesure
+  suivante.
+
 Si le pont ne tourne pas, A et B reviennent à PiPedal (presets) et le Captain
 revient sur PEDAL.
 

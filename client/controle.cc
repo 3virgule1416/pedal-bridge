@@ -748,6 +748,7 @@ void browse_check(const std::string &songs);
 void cap_page(int page);                           // routeur MIDI : page du Captain (plus bas)
 void nav_exit();                                   // EXIT : retour à la page de départ
 extern bool g_start_plain;
+bool g_song_ended = false;                         // la chanson a fini (End, outro jouée) : repartir du début
 extern int g_cap_page, g_psel;
 std::string parts_play();
 const std::vector<int> &phrase_of(int part);
@@ -1662,6 +1663,7 @@ int fill_for_part(int pi = -1)
  * variation de la liste pour cette partie). Choisit le premier pattern. */
 void seq_setup(uint32_t part_ui, uint32_t var_ui)
 {
+    g_start_plain = false;                             // nouvelle chanson : elle part avec son intro
     const Seq keep = g_seq;                            // pour enchaîner en jouant
     build_song_def();
     g_seq = Seq();
@@ -2126,9 +2128,17 @@ void seq_stopped()
     g_seq.click_last = false;
     g_seq.resume_pos = 0;
     g_seq.next_loop.clear();
-    if (g_cap_page != 3 && !g_kit_resume)             // la chanson repart du début (PARTS : la partie choisie ; Kit en jouant : la même)
-        for (int i = 0; i < (int)g_song.parts.size(); i++)
-            if (g_seq.var[i] >= 0) { g_seq.part = i; break; }
+    /* Fin de chanson : le prochain Play repart du début (intro, 1re partie).
+     * Stop (A) : pause de répétition, le prochain Play reprend la partie en
+     * cours, sans intro. PARTS : la partie choisie ; Kit en jouant : géré à part. */
+    if (g_cap_page != 3 && g_cap_page != 2 && !g_kit_resume) {   // BROWSE : la démo repart au début
+        if (g_song_ended) {
+            for (int i = 0; i < (int)g_song.parts.size(); i++)
+                if (g_seq.var[i] >= 0) { g_seq.part = i; break; }
+            g_start_plain = false;
+        } else g_start_plain = true;
+    }
+    g_song_ended = false;
     if (!phrase_of(g_seq.part).empty()) {             // partie affichée (sinon : celle qui jouait)
         g_seq.loop = phrase_of(g_seq.part);
         g_seq.loop_part = g_seq.part;
@@ -2359,6 +2369,7 @@ void seq_tick()
         g_seq.in_once = true;
     } else if (g_seq.stop_after) {                     // fin jouée (ou pas d'outro) : tout s'arrête
         g_seq.stop_after = false;
+        g_song_ended = true;                           // prochain Play : du début, avec l'intro
         say("DLS Drum : %s", stop_all().c_str());
         g_refresh_now = true;
         return;
