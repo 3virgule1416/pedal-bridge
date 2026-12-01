@@ -139,6 +139,8 @@ On y va par « Saves » (LOOP, bouton 4) ; « Exit » revient sur LOOP.
   nommés « Rock 1 », « Rock 2 »… Charger, sauver : **à l'arrêt**.
 - **Prev / Next** : les morceaux de la chanson en cours ; tenus : la chanson
   précédente ou suivante qui en a ; au bout de la liste, on revient au début.
+  En arrivant sur SAVES : le morceau chargé, sinon le dernier choisi, sinon
+  le plus récent.
   Le nom s'affiche pour l'instant dans le journal du pont seulement.
 - **Sans DLS Drum dans le preset** : SAVES le dit (rangée du bas rouge) ;
   choisir un preset avec DLS Drum et DLS Looper.

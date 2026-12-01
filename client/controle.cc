@@ -774,6 +774,9 @@ extern int g_cap_page;
 extern bool g_mor_dirty;                           // morceaux (page SAVES, plus bas)
 extern std::string g_mor_song;
 extern int g_mor_idx;
+extern std::vector<std::string> g_mor_list;
+extern std::string g_mor_loaded;
+std::vector<std::string> mor_scan(const std::string &rel);
 double size_beats(int abs);
 extern double g_part_start, g_phrase_len;
 extern bool g_loops_off;
@@ -3766,8 +3769,15 @@ void loop_key(pb_ctl *k, int key, int when)
         break;
     case 3:                                            // → SAVES (sans DLS Drum : avertissement)
         if (when == 0) {
+            /* En arrivant : le morceau chargé, sinon celui choisi la dernière
+             * fois (même chanson), sinon le plus récent. */
+            const std::string prev = g_mor_idx >= 0 && g_mor_idx < (int)g_mor_list.size() ? g_mor_list[g_mor_idx] : "";
             g_mor_song = g_song_rel;
+            g_mor_list = mor_scan(g_mor_song);
             g_mor_idx = -1;
+            for (const std::string &want : {g_mor_loaded, prev})
+                for (int i = 0; i < (int)g_mor_list.size() && g_mor_idx < 0; i++)
+                    if (!want.empty() && g_mor_list[i] == want) g_mor_idx = i;
             cap_page(6);
             if (!PB_LOAD_ACQ(&k->drum_owner)) {
                 mor_warn();
