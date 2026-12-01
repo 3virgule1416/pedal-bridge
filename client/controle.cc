@@ -749,6 +749,7 @@ void cap_page(int page);                           // routeur MIDI : page du Cap
 void nav_exit();                                   // EXIT : retour à la page de départ
 extern bool g_start_plain;
 bool g_song_ended = false;                         // la chanson a fini (End, outro jouée) : repartir du début
+bool g_stop_real = false;                          // ce Stop arrête une lecture (pas le Stop interne de Play)
 extern int g_cap_page, g_psel;
 std::string parts_play();
 const std::vector<int> &phrase_of(int part);
@@ -765,9 +766,12 @@ extern int g_cap_page;
 extern double g_part_start, g_phrase_len;
 extern bool g_loops_off;
 
+bool transport_rolling();
+
 /* Arrête tout et normalise ce qui doit l'être. */
 std::string stop_all()
 {
+    g_stop_real = transport_rolling();
     sl_refresh();
     if (!g_sl_ok) {                        // batterie seule : arrêter le transport suffit
         jack_transport_stop(g_cfg.client);
@@ -1912,6 +1916,21 @@ void fill_cancel()
     g_fill_req = -1;
 }
 
+/* La partie qui joue a une boucle : repousser `at` pour que ce qui vient
+ * après `pre` temps (transition, fill) commence à la fin d'un tour de la
+ * boucle. Sans boucle : rien ne change (la mesure suivante). */
+void align_loop_end(double &at, double pre)
+{
+    const int ol = part_loop(g_lp_part);
+    double now_b, bpb, beat_s;
+    if (g_lp_part < 0 || ol < 0 || ol >= (int)g_loops.size() || g_loops[ol].len <= 0 ||
+        !transport_beats(now_b, bpb, beat_s)) return;
+    const double lb = std::round(g_loops[ol].len / beat_s);
+    if (lb < 1) return;
+    const double t = g_part_start + std::ceil((at + pre - g_part_start) / lb - 1e-9) * lb;
+    at = t - pre;
+}
+
 std::string seq_change(int part, int var, bool transition)
 {
     if (!g_seq.active) return "erreur : pas de structure pour cette chanson";
@@ -1965,20 +1984,7 @@ std::string seq_change(int part, int var, bool transition)
     }
     /* La partie qui joue a une boucle : le changement attend la fin de son
      * tour (la transition joue sur sa dernière mesure). */
-    {
-        const int ol = part_loop(g_lp_part);
-        double now_b, bpb2, beat_s;
-        if (g_lp_part >= 0 && ol >= 0 && ol < (int)g_loops.size() && g_loops[ol].len > 0 &&
-            transport_beats(now_b, bpb2, beat_s)) {
-            const double lb = std::round(g_loops[ol].len / beat_s);
-            if (lb >= 1) {
-                const double fill = g_seq.once.empty() ? 0 : size_beats(g_seq.once.front());
-                const double part_at = at + fill;      // où la nouvelle partie commencerait
-                const double t = g_part_start + std::ceil((part_at - g_part_start) / lb - 1e-9) * lb;
-                at = t - fill;
-            }
-        }
-    }
+    align_loop_end(at, g_seq.once.empty() ? 0 : size_beats(g_seq.once.front()));
     g_seq.switch_at = at;
     return "ok vers " + g_song.parts[part] + " " + var_name(var);
 }
@@ -2023,6 +2029,9 @@ std::string seq_outro()
     }
     bool hit = false;
     if (g_song.outro.empty()) hit = ending_fill_hit(at, bpb);
+    /* Boucle en cours : l'outro (ou le coup final, après son fill) part à la
+     * fin de son tour. */
+    align_loop_end(at, g_song.outro.empty() && g_seq.once.size() >= 2 ? size_beats(g_seq.once.front()) : 0);
     g_seq.stop_after = true;
     g_seq.switch_at = at;
     return !g_song.outro.empty() ? "ok outro" : hit ? "ok fin " + var_name(g_outro_choice - 1) + " : fill + coup final"
@@ -2060,6 +2069,7 @@ bool g_start_plain = false;    // prochain départ : g_seq.loop tel quel, sans i
 void seq_start()
 {
     if (!g_seq.active) return;
+    g_song_ended = false;                              // la chanson repart : la fin est passée
     g_seq.once.clear(); g_seq.once_k.clear();
     g_seq.switch_at = -1;
     g_seq.stop_after = false;
@@ -2131,14 +2141,15 @@ void seq_stopped()
     /* Fin de chanson : le prochain Play repart du début (intro, 1re partie).
      * Stop (A) : pause de répétition, le prochain Play reprend la partie en
      * cours, sans intro. PARTS : la partie choisie ; Kit en jouant : géré à part. */
-    if (g_cap_page != 3 && g_cap_page != 2 && !g_kit_resume) {   // BROWSE : la démo repart au début
+    if (g_stop_real && g_cap_page != 3 && g_cap_page != 2 && !g_kit_resume) {   // BROWSE : la démo repart au début
         if (g_song_ended) {
             for (int i = 0; i < (int)g_song.parts.size(); i++)
                 if (g_seq.var[i] >= 0) { g_seq.part = i; break; }
             g_start_plain = false;
         } else g_start_plain = true;
     }
-    g_song_ended = false;
+    if (g_stop_real) g_song_ended = false;
+    g_stop_real = false;
     if (!phrase_of(g_seq.part).empty()) {             // partie affichée (sinon : celle qui jouait)
         g_seq.loop = phrase_of(g_seq.part);
         g_seq.loop_part = g_seq.part;
