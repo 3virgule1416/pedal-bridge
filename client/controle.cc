@@ -3764,7 +3764,17 @@ void loop_key(pb_ctl *k, int key, int when)
         if (when == 1) r = looper_button(PB_BTN_CLEAR);
         if (when == 2) r = loops_clear_all();
         break;
-    case 3: if (when == 0) { g_mor_song = g_song_rel; g_mor_idx = -1; cap_page(6); } break;   // → SAVES
+    case 3:                                            // → SAVES (sans DLS Drum : avertissement)
+        if (when == 0) {
+            g_mor_song = g_song_rel;
+            g_mor_idx = -1;
+            cap_page(6);
+            if (!PB_LOAD_ACQ(&k->drum_owner)) {
+                mor_warn();
+                r = "DLS Drum absent du preset : choisis un preset avec DLS Drum (et DLS Looper)";
+            }
+        }
+        break;
     case 4: if (when == 0) cap_page(1); break;         // → DRUM
     case 5: if (when == 0) r = loop_rec(); break;      // Rec / Dub
     case 6: if (when == 0) r = looper_button(PB_BTN_MUTE); break;   // Play / Mute
@@ -3948,10 +3958,6 @@ std::vector<std::string> mor_songs()
 void mor_refresh_list()
 {
     if (g_mor_song.empty()) g_mor_song = g_song_rel;
-    if (g_mor_song.empty() || mor_scan(g_mor_song).empty()) {   // pas de chanson, ou aucun morceau : la 1re qui en a
-        const std::vector<std::string> v = mor_songs();
-        if (!v.empty() && g_mor_song.empty()) g_mor_song = v.front();
-    }
     g_mor_list = mor_scan(g_mor_song);
     if (g_mor_idx >= (int)g_mor_list.size()) g_mor_idx = (int)g_mor_list.size() - 1;
     if (g_mor_idx < 0 && !g_mor_list.empty()) g_mor_idx = (int)g_mor_list.size() - 1;
@@ -4127,6 +4133,15 @@ std::string mor_describe()
 void saves_key(pb_ctl *k, int key, int when)
 {
     std::string r;
+    /* Sans DLS Drum dans le preset : pas de chanson, rien à charger ni à
+     * sauver ; le dire (rangée du bas rouge) plutôt que montrer une liste vide. */
+    if (key != 4 && !PB_LOAD_ACQ(&k->drum_owner)) {
+        if (when == 0 || when == 1) {
+            mor_warn();
+            say("Captain SAVES : DLS Drum absent du preset : choisis un preset avec DLS Drum (et DLS Looper)");
+        }
+        return;
+    }
     switch (key) {
     case 0: case 1:                                    // Morceau ◀ ▶ (long : chanson ◀ ▶ qui en a)
         if (when == 1) {
