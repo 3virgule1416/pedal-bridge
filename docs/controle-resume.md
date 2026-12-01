@@ -29,8 +29,9 @@ SAVES (à venir).
 
 - **Stop (A)** = pause de répétition : le prochain Play reprend **la même
   partie**, sans intro, avec sa boucle.
-- **End (A long)** : l'outro, puis l'arrêt ; le prochain Play repart **du
-  début** (intro, puis la première partie). Nouvelle chanson : aussi du début.
+- **End (A long)** : l'outro, puis l'arrêt (si la partie a une boucle,
+  l'outro attend la fin de son tour) ; le prochain Play repart **du début**
+  (intro, puis la première partie). Nouvelle chanson : aussi du début.
 - **B (Part ▶)** : si la partie a une boucle, le changement attend la **fin de
   la boucle** (la transition joue sur sa dernière mesure) ; sinon, la mesure
   suivante.
