@@ -146,6 +146,10 @@ On y va par « Saves » (LOOP, bouton 4) ; « Exit » revient sur LOOP.
 - **Carte verrouillée** : rien n'est sauvé ni effacé, la rangée du bas
   clignote rouge une seconde.
 - **Effacer** met le morceau à la corbeille (`~/dls-morceaux/.corbeille`).
+- **Sauvegarde automatique** (avant Load, New, ou une chanson d'une autre
+  mesure) : seulement si du son a été **ajouté** depuis la dernière
+  sauvegarde (enregistrement, superposition, Redo) ; Clear et Undo n'en
+  déclenchent pas.
 - **BROWSE avec des boucles** : Style, Type, Beat changent la batterie
   **sous tes boucles** (seulement les chansons de la même mesure, 3/4 ou
   4/4) ; BROWSE ne vide jamais les boucles. **Nouvelle chanson** : SAVES,

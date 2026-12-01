@@ -973,7 +973,9 @@ std::string looper_button(int b)
             L.layers++;
         }
     }
-    if (b != PB_BTN_MUTE) g_mor_dirty = true;
+    /* À sauver : seulement ce qui ajoute du son (Clear et Undo retirent du son :
+     * l'état qui reste se retrouve en rechargeant et en refaisant le geste). */
+    if (b == PB_BTN_RECORD || b == PB_BTN_OVERDUB || b == PB_BTN_REDO) g_mor_dirty = true;
     sl_send("/sl/" + std::to_string(g_sel) + "/hit", {names[b]});
     return std::string("ok ") + names[b] + " (boucle " + std::to_string(g_sel + 1) + ")";
 }
