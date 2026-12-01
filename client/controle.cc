@@ -683,10 +683,18 @@ std::string set_groove(const std::string &arg)
     return "ok groove " + std::to_string(n) + " ; " + apply_cycle(g_pattern);
 }
 
-std::string set_tempo(const std::string &arg)
+bool loops_exist();
+
+/* force : chargement d'un morceau (le tempo vient avec ses boucles). Sinon,
+ * tempo figé tant qu'une boucle existe (sa longueur est fixe, comme l'Aeros). */
+std::string set_tempo(const std::string &arg, bool force = false)
 {
     const double bpm = std::atof(arg.c_str());
     if (bpm < 20 || bpm > 400) return "erreur : tempo entre 20 et 400";
+    if (!force && loops_exist() && g_last_tempo_c && std::fabs(bpm * 100 - g_last_tempo_c) > 1) {
+        g_ui_tempo = (int)std::lround(g_last_tempo_c * 0.01);   // le bouton Tempo de PiPedal revient
+        return "tempo figé : des boucles existent (Clear pour changer de tempo)";
+    }
     if (timebase(arg).empty()) return "erreur : pb_timebase ne répond pas";
     if (h2_listening()) h2_float("/Hydrogen/BPM", (float)bpm);    // affichage d'Hydrogen
     g_last_tempo_c = (uint32_t)std::lround(bpm * 100);
@@ -763,6 +771,10 @@ int phrase_ticks(const std::vector<int> &ph);
 void select_loop(uint32_t v);
 extern int g_lp_part;
 extern int g_cap_page;
+extern bool g_mor_dirty;                           // morceaux (page SAVES, plus bas)
+extern std::string g_mor_song;
+extern int g_mor_idx;
+double size_beats(int abs);
 extern double g_part_start, g_phrase_len;
 extern bool g_loops_off;
 
@@ -961,6 +973,7 @@ std::string looper_button(int b)
             L.layers++;
         }
     }
+    if (b != PB_BTN_MUTE) g_mor_dirty = true;
     sl_send("/sl/" + std::to_string(g_sel) + "/hit", {names[b]});
     return std::string("ok ") + names[b] + " (boucle " + std::to_string(g_sel + 1) + ")";
 }
@@ -1268,6 +1281,11 @@ void load_index(const std::string &big)
     }
 }
 
+bool g_keep_loops = false;                         // Beat ◀ ▶ tenu : la nouvelle chanson garde les boucles
+bool g_mor_loading = false;                        // chargement d'un morceau : pas de sauvegarde auto
+std::string mor_autosave();
+void loops_clear();
+
 /* Choix (kit, chanson) avec le gros morceau. Retourne false si on doit
  * attendre l'arrêt (kit à charger pendant la lecture). */
 bool apply_big_choice(pb_ctl *k)
@@ -1316,6 +1334,20 @@ bool apply_big_choice(pb_ctl *k)
         say("DLS Drum : %s absent du gros morceau", song_rel(g_dr_song_sel).c_str());
         return true;
     }
+    /* Autre chanson et des boucles : les garder (Beat ◀ ▶ tenu, même mesure)
+     * ou les sauver (morceau « auto ») puis les vider. */
+    if (it->first != g_song_rel && !g_song_rel.empty() && loops_exist() && !g_mor_loading) {
+        const bool three_new = std::fabs(size_beats(it->second.first) - 3.0) < 0.01;
+        const bool three_old = !g_seq.loop.empty() && std::fabs(size_beats(g_seq.loop[0]) - 3.0) < 0.01;
+        if (g_keep_loops && three_new == three_old) say("DLS Drum : boucles gardées sur la nouvelle chanson");
+        else {
+            if (g_keep_loops) say("DLS Drum : mesure différente : boucles sauvées et vidées");
+            if (transport_rolling()) say("DLS Drum : %s", stop_all().c_str());   // sauver en jouant ferait buter la batterie
+            say("DLS Drum : %s", mor_autosave().c_str());
+            loops_clear();
+        }
+    }
+    g_keep_loops = false;
     g_off = it->second.first;
     g_cnt = it->second.second;
     g_song_rel = it->first;
@@ -1758,6 +1790,7 @@ std::string seq_fill()
 /* --- Batterie on/off, Break, Crash, Batterie légère, Fill long (§7.7) --- */
 void paint_page();
 void paint_loop_page();
+void paint_saves_page();
 void loops_part_change(int want, double t);
 void rec_arm_tick();                               // Rec à l'arrêt : armer pendant le décompte
 bool g_drum_off = false;                           // batterie coupée (MUTE d'Hydrogen)
@@ -3370,6 +3403,8 @@ void paint_page()
         for (int i = 0; i < 10; i++) cap_led(i + 1, c[i]);
     } else if (g_cap_page == 4) {                      // LOOP
         paint_loop_page();
+    } else if (g_cap_page == 6) {                      // SAVES
+        paint_saves_page();
     } else if (g_cap_page == 3) {                      // PARTS
         for (int sel : {0, 1, 2, 3, 4, 7}) {
             const int key = sel <= 3 ? sel : sel == 4 ? 5 : 6;   // Bridge et Outro : en bas
@@ -3538,6 +3573,7 @@ void hit_now(int i, const std::string &hit)
 {
     if (i < 0 || i >= (int)g_loops.size()) return;
     if (hit == "overdub" && g_loops[i].len > 0 && g_loops[i].state != 5) { g_loops[i].layers++; g_loops[i].redo = 0; }
+    if (hit == "record" || hit == "overdub") g_mor_dirty = true;
     sl_send("/sl/" + std::to_string(i) + "/hit", {hit});
     double now_b, bpb, beat_s;
     if (transport_beats(now_b, bpb, beat_s))
@@ -3709,7 +3745,7 @@ void loop_key(pb_ctl *k, int key, int when)
         if (when == 2) r = looper_button(PB_BTN_CLEAR);
         if (when == 4) r = loops_clear_all();
         break;
-    case 3: if (when == 0) r = "page SAVES : à venir"; break;
+    case 3: if (when == 0) { g_mor_song = g_song_rel; g_mor_idx = -1; cap_page(6); } break;   // → SAVES
     case 4: if (when == 0) cap_page(1); break;         // → DRUM
     case 5: if (when == 0) r = loop_rec(); break;      // Rec / Dub
     case 6: if (when == 0) r = looper_button(PB_BTN_MUTE); break;   // Play / Mute
@@ -3769,7 +3805,7 @@ void paint_loop_page()
     cap_led(1, C_DIM);                                 // Loop ◀
     cap_led(2, C_DIM);                                 // Loop ▶
     cap_led(3, scale(C_RED, 0.15));                    // Effacer
-    cap_led(4, C_OFF);                                 // → SAVES (à venir)
+    cap_led(4, C_DIM);                                 // → SAVES
     cap_led(5, beat_color(C_WHITE));                   // → DRUM, bat le tempo
     cap_led(6, rec);
     cap_led(7, play);
@@ -3820,6 +3856,334 @@ int beat_flash_now(double len, double offset = 0)
     return pos == 0 ? 2 : pos == cyc - 1 ? 3 : 1;
 }
 
+/* --- Morceaux (page SAVES, docs/controle.md §7.2 bis) : la batterie (chanson,
+ * kit, tempo, variations, intro, outro) et les boucles, chacune liée à sa
+ * partie par sa place (Verse 1, Pre-Chorus 2, Chorus 3, Bridge 4).
+ * ~/dls-morceaux/<chanson>/001/ : info.txt + boucleN.wav. Carte verrouillée :
+ * rien n'est sauvé (avertissement). Effacer : vers ~/dls-morceaux/.corbeille. */
+bool g_mor_dirty = false;                          // boucles changées depuis la dernière sauvegarde
+std::string g_mor_loaded;                          // morceau chargé (pour Écraser)
+std::vector<std::string> g_mor_list;               // morceaux de la chanson parcourue
+int g_mor_idx = -1;                                // morceau choisi dans la liste
+std::string g_mor_song;                            // chanson parcourue (chemin relatif)
+double g_warn_until = 0;                           // avertissement : rangée du bas rouge clignotante
+
+bool loops_exist()
+{
+    for (const Loop &L : g_loops) if (L.len > 0) return true;
+    return false;
+}
+
+bool card_locked()
+{
+    std::ifstream f("/proc/cmdline");
+    std::string c;
+    std::getline(f, c);
+    return c.find("overlayroot=tmpfs") != std::string::npos;
+}
+
+std::string mor_root() { return home_dir() + "/dls-morceaux"; }
+
+std::string mor_song_dir(const std::string &rel)
+{
+    std::string r = rel;
+    if (r.size() > 7 && r.compare(r.size() - 7, 7, ".h2song") == 0) r.resize(r.size() - 7);
+    return mor_root() + "/" + r;
+}
+
+std::map<std::string, std::string> mor_info(const std::string &dir)
+{
+    std::map<std::string, std::string> kv;
+    std::ifstream f(dir + "/info.txt");
+    std::string line;
+    while (std::getline(f, line)) {
+        const size_t e = line.find('=');
+        if (e != std::string::npos) kv[line.substr(0, e)] = line.substr(e + 1);
+    }
+    return kv;
+}
+
+/* Morceaux d'une chanson, dans l'ordre (001, 002…). */
+std::vector<std::string> mor_scan(const std::string &rel)
+{
+    std::vector<std::string> v;
+    const std::string base = mor_song_dir(rel);
+    if (DIR *d = opendir(base.c_str())) {
+        while (dirent *e = readdir(d)) {
+            const std::string n = e->d_name;
+            if (n.size() == 3 && std::isdigit((unsigned char)n[0])) v.push_back(base + "/" + n);
+        }
+        closedir(d);
+    }
+    std::sort(v.begin(), v.end());
+    return v;
+}
+
+/* Chansons qui ont des morceaux (chemins relatifs), dans l'ordre. */
+std::vector<std::string> mor_songs()
+{
+    std::vector<std::string> v;
+    for (const auto &kv : g_index)
+        if (!mor_scan(kv.first).empty()) v.push_back(kv.first);
+    return v;
+}
+
+void mor_refresh_list()
+{
+    if (g_mor_song.empty()) g_mor_song = g_song_rel;
+    g_mor_list = mor_scan(g_mor_song);
+    if (g_mor_idx >= (int)g_mor_list.size()) g_mor_idx = (int)g_mor_list.size() - 1;
+    if (g_mor_idx < 0 && !g_mor_list.empty()) g_mor_idx = (int)g_mor_list.size() - 1;
+}
+
+std::string beat_name(const std::string &rel)
+{
+    std::string n = rel.substr(rel.rfind('/') + 1);
+    if (n.size() > 7 && n.compare(n.size() - 7, 7, ".h2song") == 0) n.resize(n.size() - 7);
+    return n;
+}
+
+void mor_warn() { g_warn_until = now_s() + 1.0; }
+
+/* Sauve les boucles et la batterie dans dir (vide : un nouveau morceau). */
+std::string mor_save(std::string dir, bool autosave)
+{
+    if (!g_sl_ok) return "erreur : SooperLooper ne répond pas";
+    if (!loops_exist()) return "aucune boucle à sauver";
+    if (card_locked()) { mor_warn(); return "carte verrouillée : rien n'est sauvé"; }
+    if (g_song_rel.empty()) return "erreur : pas de chanson de batterie";
+    std::string name;
+    if (dir.empty()) {
+        const std::vector<std::string> v = mor_scan(g_song_rel);
+        int n = 1;
+        for (const std::string &d : v) n = std::max(n, std::atoi(d.c_str() + d.size() - 3) + 1);
+        char num[16];
+        std::snprintf(num, sizeof num, "%03d", std::min(n, 999));
+        dir = mor_song_dir(g_song_rel) + "/" + num;
+        name = beat_name(g_song_rel) + " " + std::to_string(n) + (autosave ? " (auto)" : "");
+    } else {
+        name = mor_info(dir)["nom"];
+        if (name.empty()) name = beat_name(g_song_rel);
+        const size_t a = name.find(" (auto)");
+        if (a != std::string::npos) name.erase(a);         // écrasé à la main : plus « auto »
+    }
+    if (!mkdirs(dir)) return "erreur : impossible de créer " + dir;
+    std::ofstream info(dir + "/info.txt.tmp", std::ios::trunc);
+    info << "nom=" << name << "\n" << "chanson=" << g_song_rel << "\n" << "kit=" << g_dr_kit_sel << "\n";
+    char t[32];
+    std::snprintf(t, sizeof t, "%.2f", g_last_tempo_c ? g_last_tempo_c * 0.01 : get_tempo());
+    info << "tempo=" << t << "\n" << "intro=" << g_intro_choice << "\n" << "outro=" << g_outro_choice << "\n";
+    for (int i = 0; i < (int)g_song.parts.size(); i++) info << "var." << g_song.parts[i] << "=" << g_seq.var[i] << "\n";
+    int n = 0;
+    for (size_t i = 0; i < g_loops.size(); i++) {
+        const std::string f = dir + "/boucle" + std::to_string(i + 1) + ".wav";
+        if (g_loops[i].len <= 0) { unlink(f.c_str()); continue; }
+        std::string err;
+        if (!save_loop_to((int)i, f, err)) return "erreur : " + err;
+        info << "boucle" << (i + 1) << "=" << g_loops[i].len << " " << (g_loops[i].normalized ? 1 : 0) << " "
+             << g_loops[i].rec_d << "\n";
+        n++;
+    }
+    info.close();
+    rename((dir + "/info.txt.tmp").c_str(), (dir + "/info.txt").c_str());
+    g_mor_dirty = false;
+    if (!autosave) g_mor_loaded = dir;
+    g_mor_song = g_song_rel;
+    g_mor_list = mor_scan(g_mor_song);
+    for (int i = 0; i < (int)g_mor_list.size(); i++) if (g_mor_list[i] == dir) g_mor_idx = i;
+    return "morceau « " + name + " » sauvé (" + std::to_string(n) + " boucle(s))";
+}
+
+std::string mor_autosave()
+{
+    if (!g_mor_dirty || !loops_exist()) return "boucles déjà sauvées";
+    return mor_save(g_mor_loaded.empty() ? std::string() : std::string(), true);
+}
+
+/* Vide toutes les boucles (le pont ne retient plus rien d'elles). */
+void loops_clear()
+{
+    for (size_t i = 0; i < g_loops.size(); i++)
+        if (g_loops[i].len > 0 || g_loops[i].state == 1) sl_send("/sl/" + std::to_string(i) + "/hit", {"undo_all"});
+    for (Loop &L : g_loops) { L.keep_muted = false; L.layers = 0; L.redo = 0; }
+    g_loops_off = false;
+    g_mor_dirty = false;
+    g_mor_loaded.clear();
+    g_acts.clear();
+    usleep(50000);
+    g_refresh_now = true;
+}
+
+/* Charge un morceau, à l'arrêt : batterie, tempo, boucles. */
+std::string mor_load(pb_ctl *k, const std::string &dir)
+{
+    if (transport_rolling()) return "arrête la lecture d'abord (A)";
+    std::map<std::string, std::string> kv = mor_info(dir);
+    if (kv["chanson"].empty()) return "erreur : morceau illisible : " + dir;
+    std::string r;
+    if (g_mor_dirty && loops_exist()) r = mor_autosave() + " ; ";
+    loops_clear();
+    /* Kit, puis chanson (comme Browse). */
+    const std::string kit = kv["kit"];
+    if (!kit.empty() && kit != g_dr_kit_sel && file_size(kit) > 0) {
+        g_dr_kit_sel = kit;
+        for (uint32_t n = 1; !kit_file(n).empty(); n++) if (kit_file(n) == kit) g_ui_kit = (int)n;
+    }
+    const std::string songs = songs_dir_of(g_dr_song_sel);
+    if (songs.empty()) return r + "erreur : dossier des chansons inconnu";
+    g_dr_song_sel = songs + "/" + kv["chanson"];
+    g_dr_song_groove = 1;
+    g_mor_loading = true;
+    const bool ok = apply_big_choice(k);
+    g_mor_loading = false;
+    if (!ok) return r + "erreur : chanson impossible à charger maintenant";
+    g_ui_song = g_dr_song_sel;
+    /* Variations, intro, outro. */
+    for (int i = 0; i < (int)g_song.parts.size(); i++) {
+        const auto v = kv.find("var." + g_song.parts[i]);
+        if (v != kv.end()) g_seq.var[i] = std::atoi(v->second.c_str());
+    }
+    if (!kv["intro"].empty()) { g_intro_choice = std::atoi(kv["intro"].c_str()); g_ui_intro = g_intro_choice; }
+    if (!kv["outro"].empty()) { g_outro_choice = std::atoi(kv["outro"].c_str()); g_ui_outro = g_outro_choice; }
+    if (!kv["tempo"].empty()) set_tempo(kv["tempo"], true);
+    /* Boucles. */
+    int n = 0;
+    std::string errs;
+    for (size_t i = 0; i < g_loops.size(); i++) {
+        const std::string f = dir + "/boucle" + std::to_string(i + 1) + ".wav";
+        if (file_size(f) <= 0) continue;
+        std::string err;
+        if (!load_loop_from((int)i, f, err)) { errs += " " + err; continue; }
+        const std::string b = kv["boucle" + std::to_string(i + 1)];
+        float len = 0;
+        int norm = 0;
+        unsigned rd = 0;
+        std::sscanf(b.c_str(), "%f %d %u", &len, &norm, &rd);
+        g_loops[i].normalized = norm != 0;
+        g_loops[i].dirty = norm == 0;
+        g_loops[i].rec_d = rd;
+        g_loops[i].layers = 1;
+        g_loops[i].redo = 0;
+        n++;
+    }
+    g_mor_dirty = false;
+    g_mor_loaded = dir;
+    for (int i = 0; i < (int)g_song.parts.size(); i++)   // prochain Play : du début (intro, 1re partie)
+        if (g_seq.var[i] >= 0) { g_seq.part = i; break; }
+    g_start_plain = false;
+    seq_stopped();
+    g_refresh_now = true;
+    return r + "morceau « " + kv["nom"] + " » chargé (" + std::to_string(n) + " boucle(s))" + errs;
+}
+
+std::string mor_delete(const std::string &dir)
+{
+    if (card_locked()) { mor_warn(); return "carte verrouillée : rien n'est effacé"; }
+    const std::string trash = mor_root() + "/.corbeille";
+    if (!mkdirs(trash)) return "erreur : corbeille impossible";
+    std::string rel = dir.substr(mor_root().size() + 1);
+    for (char &c : rel) if (c == '/') c = '_';
+    const std::string to = trash + "/" + rel + "-" + std::to_string((long)time(nullptr));
+    if (rename(dir.c_str(), to.c_str()) != 0) return "erreur : effacement impossible";
+    if (g_mor_loaded == dir) g_mor_loaded.clear();
+    g_mor_list = mor_scan(g_mor_song);
+    if (g_mor_idx >= (int)g_mor_list.size()) g_mor_idx = (int)g_mor_list.size() - 1;
+    return "morceau mis à la corbeille (" + to + ")";
+}
+
+std::string mor_describe()
+{
+    if (g_mor_idx < 0 || g_mor_idx >= (int)g_mor_list.size()) return "aucun morceau pour " + beat_name(g_mor_song);
+    std::map<std::string, std::string> kv = mor_info(g_mor_list[g_mor_idx]);
+    return "morceau " + std::to_string(g_mor_idx + 1) + "/" + std::to_string(g_mor_list.size()) + " : « " + kv["nom"] + " »" +
+           (g_mor_list[g_mor_idx] == g_mor_loaded ? " (chargé)" : "");
+}
+
+/* Page SAVES. when : 0 appui, 1 relâchement court, 2 long, 4 relâché très long. */
+void saves_key(pb_ctl *k, int key, int when)
+{
+    std::string r;
+    switch (key) {
+    case 0: case 1:                                    // Morceau ◀ ▶ (long : chanson ◀ ▶ qui en a)
+        if (when == 1) {
+            mor_refresh_list();
+            if (!g_mor_list.empty()) g_mor_idx = (g_mor_idx + (key ? 1 : -1) + (int)g_mor_list.size()) % (int)g_mor_list.size();
+            r = mor_describe();
+        }
+        if (when == 2) {
+            const std::vector<std::string> v = mor_songs();
+            if (v.empty()) { r = "aucun morceau sauvé"; break; }
+            auto it = std::find(v.begin(), v.end(), g_mor_song);
+            int i = it == v.end() ? 0 : (int)(it - v.begin()) + (key ? 1 : -1);
+            g_mor_song = v[(i + (int)v.size()) % (int)v.size()];
+            g_mor_list = mor_scan(g_mor_song);
+            g_mor_idx = (int)g_mor_list.size() - 1;
+            r = beat_name(g_mor_song) + " : " + mor_describe();
+        }
+        break;
+    case 2:                                            // Charger (long)
+        if (when == 2) r = g_mor_idx >= 0 && g_mor_idx < (int)g_mor_list.size() ? mor_load(k, g_mor_list[g_mor_idx]) : "aucun morceau choisi";
+        break;
+    case 3:                                            // Nouveau (long) : sauver ce qui a changé, puis vider
+        if (when == 2) {
+            if (transport_rolling()) { r = "arrête la lecture d'abord (A)"; break; }
+            r = (g_mor_dirty ? mor_autosave() + " ; " : std::string()) + "nouveau morceau : boucles vidées";
+            loops_clear();
+        }
+        break;
+    case 4: if (when == 0) nav_exit(); break;          // EXIT : retour à LOOP
+    case 5:                                            // Sauver (nouveau morceau)
+        if (when == 0) { r = transport_rolling() ? "arrête la lecture d'abord (A)" : mor_save("", false); }
+        break;
+    case 6:                                            // Écraser le morceau chargé (long)
+        if (when == 2) {
+            if (transport_rolling()) r = "arrête la lecture d'abord (A)";
+            else if (g_mor_loaded.empty()) r = "aucun morceau chargé : Sauver en crée un";
+            else r = mor_save(g_mor_loaded, false);
+        }
+        break;
+    case 7: if (when == 0) r = "Écouter : à venir"; break;
+    case 9:                                            // Effacer (très long)
+        if (when == 4) r = g_mor_idx >= 0 && g_mor_idx < (int)g_mor_list.size() ? mor_delete(g_mor_list[g_mor_idx]) : "aucun morceau choisi";
+        break;
+    }
+    if (!r.empty()) say("Captain SAVES : %s", r.c_str());
+    g_refresh_now = true;
+    if (g_cap_page == 6) paint_page();
+}
+
+bool saves_waits(int key) { return key <= 3 || key == 6 || key == 9; }
+
+void saves_page_key(pb_ctl *k, int key, bool down)
+{
+    if (down) {
+        g_held = {6, key, now_s(), 0, false};
+        if (!saves_waits(key)) saves_key(k, key, 0);
+    } else if (g_held.page == 6 && g_held.key == key) {
+        if (key == 9) { if (now_s() - g_held.t >= VERY_LONG_S) saves_key(k, key, 4); }
+        else if (!g_held.long_done && (key == 0 || key == 1)) saves_key(k, key, 1);
+        g_held = Held();
+    }
+}
+
+void paint_saves_page()
+{
+    mor_refresh_list();
+    const bool has = g_mor_idx >= 0 && g_mor_idx < (int)g_mor_list.size();
+    const bool loaded = has && g_mor_list[g_mor_idx] == g_mor_loaded;
+    const bool locked = card_locked();
+    cap_led(1, has ? C_CYAN : C_DIM);                  // Morceau ◀
+    cap_led(2, has ? C_CYAN : C_DIM);                  // Morceau ▶
+    cap_led(3, has ? (loaded ? C_GREEN : C_YELLOW) : C_OFF);   // Charger : jaune, vert s'il l'est déjà
+    cap_led(4, C_DIM);                                 // Nouveau
+    cap_led(5, C_DIM);                                 // EXIT
+    cap_led(6, locked ? C_RED : loops_exist() ? (g_mor_dirty ? C_ORANGE : C_GREEN) : C_DIM);   // Sauver
+    cap_led(7, locked ? C_RED : g_mor_loaded.empty() ? C_OFF : C_YELLOW);   // Écraser
+    cap_led(8, C_OFF);                                 // Écouter (à venir)
+    cap_led(9, C_OFF);
+    cap_led(10, has ? scale(C_RED, 0.15) : C_OFF);     // Effacer
+}
+
 void cap_key(pb_ctl *k, int page, int key, bool down)
 {
     if (page == 1) {
@@ -3834,6 +4198,18 @@ void cap_key(pb_ctl *k, int page, int key, bool down)
         if (down) nav_exit();
     } else if (page == 4) {
         loop_page_key(k, key, down);
+    } else if (page == 6) {
+        saves_page_key(k, key, down);
+    } else if (page == 2 && (key == 5 || key == 6)) { // Beat ◀ ▶ : court -> nouvelle chanson, tenu -> garde les boucles
+        if (down) g_held = {page, key, now_s(), 0, false};
+        else if (g_held.page == page && g_held.key == key) {
+            g_keep_loops = now_s() - g_held.t >= LONG_S;
+            say("Captain BROWSE : %s%s", browse(k, 2, key == 5 ? -1 : +1).c_str(),
+                g_keep_loops ? " (boucles gardées si possible)" : "");
+            g_keep_loops = false;
+            g_held = Held();
+            g_refresh_now = true;
+        }
     } else if (page == 2 && (key == 0 || key == 1)) { // Style ◀ ▶ : court -> style, tenu -> Kit ◀ ▶
         if (down) g_held = {page, key, now_s(), 0, false};
         else if (g_held.page == page && g_held.key == key) {
@@ -3847,8 +4223,7 @@ void cap_key(pb_ctl *k, int page, int key, bool down)
         case 2: r = browse(k, 1, -1); break;           // Type ◀
         case 3: r = browse(k, 1, +1); break;           // Type ▶
         case 9: r = set_metronome(g_h2_metro != 1); break;
-        case 5: r = browse(k, 2, -1); break;           // Beat ◀
-        case 6: r = browse(k, 2, +1); break;           // Beat ▶
+
         case 7: r = demo_jump(-1); break;              // Part ◀ (démo : toute la chanson)
         case 8: r = demo_jump(+1); break;              // Part ▶
         }
@@ -3918,6 +4293,20 @@ void cap_tick(pb_ctl *k)
     if (g_cap_page == 4 && g_seq.active && g_lp_part < 0) {   // à l'arrêt ou intro : la partie qui vient
         const int nl = part_loop(g_seq.part);
         if (nl >= 0 && nl != g_sel) select_loop((uint32_t)(nl + 1));
+    }
+    if (g_held.page == 6 && g_held.key >= 0 && saves_waits(g_held.key) && g_held.key != 9 && !g_held.long_done &&
+        now_s() - g_held.t >= LONG_S) {                // page SAVES : action longue dès 0,5 s
+        g_held.long_done = true;
+        saves_key(k, g_held.key, 2);
+    }
+    {                                                  // avertissement (carte verrouillée…) : rangée du bas rouge
+        static bool warned = false;
+        if (now_s() < g_warn_until && (g_cap_page == 4 || g_cap_page == 6)) {
+            const bool on = std::fmod(now_s(), 0.25) < 0.125;
+            static int last = -1;
+            if (on != last) { for (int i = 6; i <= 10; i++) cap_led(i, on ? C_RED : C_OFF); last = on; }
+            warned = true;
+        } else if (warned) { warned = false; paint_page(); }
     }
     if (g_cap_page == 4) {                             // état des boucles, clignotement de l'attente
         static int sig_seen = -1;
@@ -4005,7 +4394,8 @@ void axe_tick()
 void midi_event(const MidiEv &e)
 {
     const char *src = e.src == MidiSrc::Captain ? "Captain" : "Axe";
-    if (e.src == MidiSrc::Captain && e.ch == CAP_CH && e.cc >= CAP_CC0 && e.cc < CAP_CC0 + 40) {   // pages 1 à 4 (START : pb_demarrage)
+    if (e.src == MidiSrc::Captain && e.ch == CAP_CH && e.cc >= CAP_CC0 &&
+        (e.cc < CAP_CC0 + 40 || (e.cc >= CAP_CC0 + 50 && e.cc < CAP_CC0 + 60))) {   // pages 1 à 4 et 6 (5 : START)
         const int page = 1 + (e.cc - CAP_CC0) / 10, key = (e.cc - CAP_CC0) % 10;
         if (page != g_cap_page) {                                      // page changée sans nous
         if (g_cap_page == 2) g_demo.on = false;

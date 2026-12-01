@@ -3,7 +3,7 @@
     python scripts/gen_captain.py
 
 Écrit captain/page1.txt (DRUM), page2.txt (BROWSE), page3.txt (PARTS) et
-page4.txt (LOOP), page5.txt (START, fenêtre de démarrage) à partir
+page4.txt (LOOP), page5.txt (START, fenêtre de démarrage), page6.txt (SAVES) à partir
 de captain/entete.txt (en-tête de la page 0 du musicien). Rien n'est écrit sur
 le Captain : on copie soi-même les fichiers dans son dossier « supersetup ».
 
@@ -29,6 +29,8 @@ PAGES = {
     4: ("LOOP", 51, ["Part<", "Part>", "Clear", "Saves", "Drum", "Rec", "Play", "Undo", "Fill", "Loops"]),
     # Fenêtre de démarrage (pb_demarrage) : rien n'y est lié dans PiPedal.
     5: ("START", 61, ["Lock", "", "", "", "Wifi", "Pedal", "Pedal", "Pedal", "Pedal", "Pedal"]),
+    # Morceaux sauvés (batterie + boucles) ; on y va depuis LOOP.
+    6: ("SAVES", 71, ["Prev", "Next", "Load", "New", "Exit", "Save", "Overw", "Lstn", "", "Del"]),
 }
 KEYS = ["key1", "key2", "key3", "key4", "key5", "keyA", "keyB", "keyC", "keyD", "keyE"]
 

@@ -326,7 +326,7 @@ URI `…/looper-mono`, `…/looper-stereo` (« DLS Looper », « DLS Looper St. 
 | 3 | `PARTS` | CC41 à CC50, canal 2 | pont |
 | 4 | `LOOP` (à faire, §7.2 bis) | CC51 à CC60, canal 2 | pont |
 | 5 | `START` | CC61 à CC70, canal 2 | `pb_demarrage` (fenêtre de démarrage) |
-| 6 | `SAVES` (à faire, §7.2 bis) | CC71 à CC80, canal 2 | pont |
+| 6 | `SAVES` (§7.2 bis) | CC71 à CC80, canal 2 | pont |
 
 - Pages générées par `scripts/gen_captain.py` (`captain/pageN.txt`, fins de
   ligne Windows), à partir de l'en-tête de la page 0 du musicien ; à copier sur
@@ -419,7 +419,7 @@ place de → Parts).
 **PARTS** (page 3) : haut = Intro, Verse, Pre-Chorus, Chorus, EXIT ; bas =
 Bridge, Outro, AutoFill, Back, Next.
 
-**SAVES** (page 6, après le lien boucle ↔ partie)
+**SAVES** (page 6, faite le 2026-11-30 ; mode d'emploi : `controle-resume.md`)
 
 | | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
@@ -434,8 +434,14 @@ Bridge, Outro, AutoFill, Back, Next.
   de sauver (bouton rouge) et/ou sauver sur une clé USB.
 - Remplace `save` / `load` du pont (qui recopient tout le morceau Hydrogen).
 
-À décider : le Break coupe-t-il aussi les boucles ? Que deviennent les
-boucles en changeant de chanson (avant SAVES) ?
+Décidé le 2026-11-30 : changer de chanson sauve les boucles (morceau
+« auto »), puis les vide ; Beat ◀ ▶ tenu les garde (même mesure) ; tempo
+figé tant qu'une boucle existe (comme l'Aeros) ; carte verrouillée : rien
+n'est sauvé (avertissement). Morceaux : `~/dls-morceaux/<chanson>/NNN/`
+(`info.txt` : nom, chanson, kit, tempo, intro, outro, `var.<partie>`,
+`boucleN=longueur normalisée délai` ; `boucleN.wav`). Manuels RC-600 et
+Aeros : `E:\DWL\Pedalboard\manuels` (PDF et texte). À décider : le Break
+coupe-t-il aussi les boucles ?
 
 ### 7.3 Double switch (A, B)
 

@@ -125,6 +125,34 @@ Tes liaisons dans PiPedal (CC 1 à 10, canal 1). Les DEL suivent PiPedal :
   Chorus orange, Bridge violet, Outro magenta), vive si sélectionnée ;
   None / Off : DEL du milieu rouge. AutoFill vert / rouge.
 
+## SAVES (page 6) : morceaux sauvés
+
+On y va par « Saves » (LOOP, bouton 4) ; « Exit » revient sur LOOP.
+
+| | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| **Haut** | « Prev » morceau ◀ *(long : chanson ◀)* | « Next » morceau ▶ *(long : chanson ▶)* | « Load » charger *(long)* | « New » nouveau *(long)* | « Exit » → LOOP |
+| **Bas** | « Save » sauver (nouveau) | « Overw » écraser le morceau chargé *(long)* | « Lstn » écouter *(à venir)* | — | « Del » effacer *(très long)* |
+
+- Un **morceau** = la batterie (chanson, kit, tempo, variations, intro,
+  outro) + les boucles, chacune avec sa partie. Plusieurs par chanson,
+  nommés « Rock 1 », « Rock 2 »… Charger, sauver : **à l'arrêt**.
+- **Prev / Next** : les morceaux de la chanson en cours ; tenus : la chanson
+  précédente ou suivante qui en a. Le nom s'affiche pour l'instant dans le
+  journal du pont seulement.
+- **Couleurs** : Prev/Next cyan (gris : aucun) ; Load jaune (vert : déjà
+  chargé) ; Save vert (orange : boucles changées depuis la sauvegarde ; rouge :
+  carte verrouillée) ; Overw jaune si un morceau est chargé.
+- **Carte verrouillée** : rien n'est sauvé ni effacé, la rangée du bas
+  clignote rouge une seconde.
+- **Effacer** met le morceau à la corbeille (`~/dls-morceaux/.corbeille`).
+- **Changer de chanson** (Beat ◀ ▶) avec des boucles : elles sont **sauvées
+  toutes seules** (« Rock 3 (auto) »), puis vidées ; en jouant, tout s'arrête
+  d'abord. **Beat ◀ ▶ tenu** (BROWSE) : la batterie change, **les boucles
+  restent** (même mesure obligatoire, sinon sauvées et vidées).
+- **Tempo figé** tant qu'une boucle existe (BPM ±, Tap, Tempo refusés) ;
+  Clear pour changer de tempo.
+
 ## START (page 5) : au démarrage du Pi
 
 Le Captain passe tout seul sur START environ 5 s après le démarrage, pour
@@ -143,5 +171,5 @@ jusque-là). Sans appui : session complète, carte et Wi-Fi inchangés.
 ## À venir
 
 - Boucle globale par-dessus toutes les parties (un jour).
-- SAVES (page 6) : sauver et recharger un morceau (batterie + boucles).
+- SAVES : afficher le nom du morceau dans PiPedal ; « Écouter ».
 - Mode libre, écran OLED, installateur pour un Pi neuf.
