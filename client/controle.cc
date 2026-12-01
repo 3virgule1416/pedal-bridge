@@ -3948,6 +3948,10 @@ std::vector<std::string> mor_songs()
 void mor_refresh_list()
 {
     if (g_mor_song.empty()) g_mor_song = g_song_rel;
+    if (g_mor_song.empty() || mor_scan(g_mor_song).empty()) {   // pas de chanson, ou aucun morceau : la 1re qui en a
+        const std::vector<std::string> v = mor_songs();
+        if (!v.empty() && g_mor_song.empty()) g_mor_song = v.front();
+    }
     g_mor_list = mor_scan(g_mor_song);
     if (g_mor_idx >= (int)g_mor_list.size()) g_mor_idx = (int)g_mor_list.size() - 1;
     if (g_mor_idx < 0 && !g_mor_list.empty()) g_mor_idx = (int)g_mor_list.size() - 1;
@@ -4046,8 +4050,11 @@ std::string mor_load(pb_ctl *k, const std::string dir)   // copie : la sauvegard
         g_dr_kit_sel = kit;
         for (uint32_t n = 1; !kit_file(n).empty(); n++) if (kit_file(n) == kit) g_ui_kit = (int)n;
     }
-    const std::string songs = songs_dir_of(g_dr_song_sel);
-    if (songs.empty()) return r + "erreur : dossier des chansons inconnu";
+    std::string songs = songs_dir_of(g_dr_song_sel);
+    if (songs.empty()) {                               // pas encore de chanson : le dossier par défaut
+        const char *e = std::getenv("PB_SONGS");
+        songs = e ? e : "/var/pipedal/audio_uploads/DLS Drums";
+    }
     g_dr_song_sel = songs + "/" + kv["chanson"];
     g_dr_song_groove = 1;
     g_mor_loading = true;
