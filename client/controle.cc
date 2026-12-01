@@ -2610,16 +2610,21 @@ std::string browse(pb_ctl *k, int level, int dir)
     browse_remember(g_song_rel);
     const std::string cur = g_song_rel;
     std::string target;
+    /* Boucles gardées : seulement les chansons de la même mesure (3/4 ou 4/4). */
+    const bool keep = g_keep_loops && loops_exist();
+    const auto three_of = [](const std::string &rel) {
+        const auto ix = g_index.find(rel);
+        return ix != g_index.end() && std::fabs(size_beats(ix->second.first) - 3.0) < 0.01;
+    };
+    const bool three_cur = three_of(cur);
+    const auto fits = [&](const std::string &rel) { return !keep || rel == cur || three_of(rel) == three_cur; };
+    if (keep) {                                        // la liste : seulement ce qui va avec les boucles
+        std::vector<std::string> ok;
+        for (const auto &r : songs) if (fits(r)) ok.push_back(r);
+        songs.swap(ok);
+    }
     if (level == 2) {                                  // beats du même type
         std::vector<std::string> same;
-        /* Beat tenu avec des boucles : seulement les beats de la même mesure
-         * (3/4 ou 4/4) que les boucles. */
-        const bool keep = g_keep_loops && loops_exist();
-        const auto three_of = [](const std::string &rel) {
-            const auto ix = g_index.find(rel);
-            return ix != g_index.end() && std::fabs(size_beats(ix->second.first) - 3.0) < 0.01;
-        };
-        const bool three_cur = three_of(cur);
         for (const auto &r : songs)
             if (path_part(r, 1) == path_part(cur, 1) && (!keep || r == cur || three_of(r) == three_cur)) same.push_back(r);
         if (keep && same.size() <= 1) return "aucun autre beat de cette mesure dans ce type";
@@ -2641,8 +2646,9 @@ std::string browse(pb_ctl *k, int level, int dir)
             if (t != g_last_type.end()) key = t->second;
         }
         const auto b = g_last_beat.find(key);          // type -> son dernier beat, sinon le premier
-        if (b != g_last_beat.end()) target = b->second;
+        if (b != g_last_beat.end() && fits(b->second)) target = b->second;
         else for (const auto &r : songs) if (r.compare(0, key.size() + 1, key + "/") == 0 || r == key) { target = r; break; }
+        if (keep && target.empty()) return "aucune chanson de cette mesure ici";
     }
     if (target.empty() || target == cur) return "rien d'autre ici";
     const std::string dir_ = songs_dir_of(g_dr_song_sel);
@@ -4210,12 +4216,12 @@ void cap_key(pb_ctl *k, int page, int key, bool down)
         loop_page_key(k, key, down);
     } else if (page == 6) {
         saves_page_key(k, key, down);
-    } else if (page == 2 && (key == 5 || key == 6)) { // Beat ◀ ▶ : court -> nouvelle chanson, tenu -> garde les boucles
+    } else if (page == 2 && (key == 2 || key == 3 || key == 5 || key == 6)) {   // Type, Beat : court -> garde les boucles, tenu -> nouvelle chanson
         if (down) g_held = {page, key, now_s(), 0, false};
         else if (g_held.page == page && g_held.key == key) {
-            g_keep_loops = now_s() - g_held.t >= LONG_S;
-            say("Captain BROWSE : %s%s", browse(k, 2, key == 5 ? -1 : +1).c_str(),
-                g_keep_loops ? " (boucles gardées si possible)" : "");
+            g_keep_loops = now_s() - g_held.t < LONG_S;
+            const int level = key <= 3 ? 1 : 2, dir = key == 2 || key == 5 ? -1 : +1;
+            say("Captain BROWSE : %s%s", browse(k, level, dir).c_str(), g_keep_loops && loops_exist() ? " (boucles gardées)" : "");
             g_keep_loops = false;
             g_held = Held();
             g_refresh_now = true;
@@ -4223,15 +4229,18 @@ void cap_key(pb_ctl *k, int page, int key, bool down)
     } else if (page == 2 && (key == 0 || key == 1)) { // Style ◀ ▶ : court -> style, tenu -> Kit ◀ ▶
         if (down) g_held = {page, key, now_s(), 0, false};
         else if (g_held.page == page && g_held.key == key) {
-            if (!g_held.long_done) say("Captain BROWSE : %s", browse(k, 0, key == 0 ? -1 : +1).c_str());
+            if (!g_held.long_done) {                   // Style court : garde les boucles (même mesure)
+                g_keep_loops = true;
+                say("Captain BROWSE : %s%s", browse(k, 0, key == 0 ? -1 : +1).c_str(), loops_exist() ? " (boucles gardées)" : "");
+                g_keep_loops = false;
+            }
             g_held = Held();
             g_refresh_now = true;
         }
     } else if (page == 2 && down) {                    // BROWSE
         std::string r;
         switch (key) {
-        case 2: r = browse(k, 1, -1); break;           // Type ◀
-        case 3: r = browse(k, 1, +1); break;           // Type ▶
+
         case 9: r = set_metronome(g_h2_metro != 1); break;
 
         case 7: r = demo_jump(-1); break;              // Part ◀ (démo : toute la chanson)
