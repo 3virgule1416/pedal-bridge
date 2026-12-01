@@ -1281,7 +1281,6 @@ void load_index(const std::string &big)
     }
 }
 
-bool g_keep_loops = false;                         // Beat ◀ ▶ tenu : la nouvelle chanson garde les boucles
 bool g_mor_loading = false;                        // chargement d'un morceau : pas de sauvegarde auto
 std::string mor_autosave();
 void loops_clear();
@@ -1339,15 +1338,14 @@ bool apply_big_choice(pb_ctl *k)
     if (it->first != g_song_rel && !g_song_rel.empty() && loops_exist() && !g_mor_loading) {
         const bool three_new = std::fabs(size_beats(it->second.first) - 3.0) < 0.01;
         const bool three_old = !g_seq.loop.empty() && std::fabs(size_beats(g_seq.loop[0]) - 3.0) < 0.01;
-        if (g_keep_loops && three_new == three_old) say("DLS Drum : boucles gardées sur la nouvelle chanson");
+        if (three_new == three_old) say("DLS Drum : boucles gardées sur la nouvelle chanson");
         else {
-            if (g_keep_loops) say("DLS Drum : mesure différente : boucles sauvées et vidées");
+            say("DLS Drum : mesure différente : boucles sauvées et vidées");
             if (transport_rolling()) say("DLS Drum : %s", stop_all().c_str());   // sauver en jouant ferait buter la batterie
             say("DLS Drum : %s", mor_autosave().c_str());
             loops_clear();
         }
     }
-    g_keep_loops = false;
     g_off = it->second.first;
     g_cnt = it->second.second;
     g_song_rel = it->first;
@@ -2611,7 +2609,7 @@ std::string browse(pb_ctl *k, int level, int dir)
     const std::string cur = g_song_rel;
     std::string target;
     /* Boucles gardées : seulement les chansons de la même mesure (3/4 ou 4/4). */
-    const bool keep = g_keep_loops && loops_exist();
+    const bool keep = loops_exist();
     const auto three_of = [](const std::string &rel) {
         const auto ix = g_index.find(rel);
         return ix != g_index.end() && std::fabs(size_beats(ix->second.first) - 3.0) < 0.01;
@@ -4216,24 +4214,17 @@ void cap_key(pb_ctl *k, int page, int key, bool down)
         loop_page_key(k, key, down);
     } else if (page == 6) {
         saves_page_key(k, key, down);
-    } else if (page == 2 && (key == 2 || key == 3 || key == 5 || key == 6)) {   // Type, Beat : court -> garde les boucles, tenu -> nouvelle chanson
-        if (down) g_held = {page, key, now_s(), 0, false};
-        else if (g_held.page == page && g_held.key == key) {
-            g_keep_loops = now_s() - g_held.t < LONG_S;
+    } else if (page == 2 && (key == 2 || key == 3 || key == 5 || key == 6)) {   // Type, Beat (boucles gardées : même mesure)
+        if (down) {
             const int level = key <= 3 ? 1 : 2, dir = key == 2 || key == 5 ? -1 : +1;
-            say("Captain BROWSE : %s%s", browse(k, level, dir).c_str(), g_keep_loops && loops_exist() ? " (boucles gardées)" : "");
-            g_keep_loops = false;
-            g_held = Held();
+            say("Captain BROWSE : %s%s", browse(k, level, dir).c_str(), loops_exist() ? " (boucles gardées)" : "");
             g_refresh_now = true;
         }
     } else if (page == 2 && (key == 0 || key == 1)) { // Style ◀ ▶ : court -> style, tenu -> Kit ◀ ▶
         if (down) g_held = {page, key, now_s(), 0, false};
         else if (g_held.page == page && g_held.key == key) {
-            if (!g_held.long_done) {                   // Style court : garde les boucles (même mesure)
-                g_keep_loops = true;
+            if (!g_held.long_done)                     // Style court (boucles gardées : même mesure)
                 say("Captain BROWSE : %s%s", browse(k, 0, key == 0 ? -1 : +1).c_str(), loops_exist() ? " (boucles gardées)" : "");
-                g_keep_loops = false;
-            }
             g_held = Held();
             g_refresh_now = true;
         }

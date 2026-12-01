@@ -146,11 +146,11 @@ On y va par « Saves » (LOOP, bouton 4) ; « Exit » revient sur LOOP.
 - **Carte verrouillée** : rien n'est sauvé ni effacé, la rangée du bas
   clignote rouge une seconde.
 - **Effacer** met le morceau à la corbeille (`~/dls-morceaux/.corbeille`).
-- **BROWSE avec des boucles** : Style, Type, Beat **courts** = autre chanson
-  **sous tes boucles** (seulement la même mesure, 3/4 ou 4/4) ; Type ou Beat
-  **tenus** = **nouvelle chanson** : boucles **sauvées toutes seules** (« Rock 3
-  (auto) »), puis vidées (en jouant, tout s'arrête d'abord) ; Style tenu =
-  Kit, comme avant. Sans boucles : comme avant.
+- **BROWSE avec des boucles** : Style, Type, Beat changent la batterie
+  **sous tes boucles** (seulement les chansons de la même mesure, 3/4 ou
+  4/4) ; BROWSE ne vide jamais les boucles. **Nouvelle chanson** : SAVES,
+  Save puis New (tenu). Chanson d'une autre mesure choisie dans PiPedal : les
+  boucles sont sauvées toutes seules (« Rock 3 (auto) »), puis vidées.
 - **Tempo figé** tant qu'une boucle existe (BPM ±, Tap, Tempo refusés) ;
   Clear pour changer de tempo.
 
