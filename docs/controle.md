@@ -293,7 +293,7 @@ URI `…/looper-mono`, `…/looper-stereo` (« DLS Looper », « DLS Looper St. 
   lancé, silencieux). Repère sans batterie : métronome d'Hydrogen.
 - **Mode tempo** (principal) : tempo choisi avant d'enregistrer (réglage, tap) ;
   4/4 ou 3/4 (selon le groove) ; tout est quantifié.
-- **Mode libre** (option, à faire) : la 1re boucle fixe la longueur ; le pont en
+- **Mode libre** (un jour, §12) : la 1re boucle fixe la longueur ; le pont en
   déduit le tempo (nombre de mesures choisi d'avance, comme MEASURE de la
   RC-600) et place le 1 au début de la boucle.
 
@@ -838,13 +838,18 @@ ou le gardien la remettent de toute façon).
 
 ## 12. Suite
 
-1. **Page LOOPER** du Captain.
-2. **Sections** (§9).
-3. **Écran OLED** (§11).
-4. Mode libre (§6 bis).
-5. **À la fin : installateur** pour un Raspberry Pi neuf (paquets, Hydrogen
-   1.2.7, plugins, services, sudoers, pages du Captain), à partir de
+1. **Écran OLED** (§11).
+2. **À la fin : installateur** pour un Raspberry Pi neuf (paquets, Hydrogen
+   1.2.7, plugins, services, sudoers, logind, pages du Captain), à partir de
    `docs/installations.md`.
+
+**Un jour** (décidé de les garder de côté) :
+- **Boucle globale** par-dessus toutes les parties (§7.2 bis).
+- **Écouter** dans SAVES (§7.2 bis).
+- **Mode libre** (§6 bis) : la RC-600 le fait (MEASURE), pas le duo
+  BeatBuddy et Aeros (avec le BeatBuddy, l'Aeros prend son tempo).
+- **Sections sans batterie** (§9) : la batterie donne déjà la structure
+  (une boucle par partie).
 
 ## 13. Questions ouvertes
 
