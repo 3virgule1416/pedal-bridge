@@ -4032,7 +4032,7 @@ void loops_clear()
 }
 
 /* Charge un morceau, à l'arrêt : batterie, tempo, boucles. */
-std::string mor_load(pb_ctl *k, const std::string &dir)
+std::string mor_load(pb_ctl *k, const std::string dir)   // copie : la sauvegarde auto relit g_mor_list
 {
     if (transport_rolling()) return "arrête la lecture d'abord (A)";
     std::map<std::string, std::string> kv = mor_info(dir);
@@ -4093,7 +4093,7 @@ std::string mor_load(pb_ctl *k, const std::string &dir)
     return r + "morceau « " + kv["nom"] + " » chargé (" + std::to_string(n) + " boucle(s))" + errs;
 }
 
-std::string mor_delete(const std::string &dir)
+std::string mor_delete(const std::string dir)
 {
     if (card_locked()) { mor_warn(); return "carte verrouillée : rien n'est effacé"; }
     const std::string trash = mor_root() + "/.corbeille";
