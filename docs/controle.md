@@ -424,7 +424,7 @@ Bridge, Outro, AutoFill, Back, Next.
 | | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
 | **Haut** | Morceau ◀ *(long : chanson ◀)* | Morceau ▶ *(long : chanson ▶)* | Charger *(long)* | Nouveau *(long)* | EXIT |
-| **Bas** | Sauver | Écraser *(long)* | Écouter | — | Effacer *(très long)* |
+| **Bas** | Sauver | Écraser *(long)* | Écouter | — | Effacer *(long)* |
 
 - Un **morceau** = la batterie (chanson, kit, tempo, variations, intro,
   outro) + les boucles et la partie de chacune ; plusieurs par chanson ;
@@ -441,7 +441,13 @@ figé tant qu'une boucle existe (comme l'Aeros) ; carte verrouillée : rien
 n'est sauvé (avertissement). Morceaux : `~/dls-morceaux/<chanson>/NNN/`
 (`info.txt` : nom, chanson, kit, tempo, intro, outro, `var.<partie>`,
 `boucleN=longueur normalisée délai` ; `boucleN.wav`). Manuels RC-600 et
-Aeros : `E:\DWL\Pedalboard\manuels` (PDF et texte). À décider : le Break
+Aeros : `E:\DWL\Pedalboard\manuels` (PDF et texte). Nom du morceau : sélecteur
+« Saved » de DLS Drum (propriété `drum#saved`, fichiers `.dlsm` dans
+`/var/pipedal/audio_uploads/DLS Saved/<style>/<type>/`, contenu
+`dossier=<dossier du morceau>`) ; le pont y montre le morceau choisi ou
+chargé (`g_ui_saved`) et charge celui choisi dans PiPedal (`drum_saved` de la
+mémoire partagée, ajouté dans la zone réservée : version inchangée). Pas dans
+l'état du preset. À décider : le Break
 coupe-t-il aussi les boucles ?
 
 ### 7.3 Double switch (A, B)

@@ -141,7 +141,10 @@ On y va par « Saves » (LOOP, bouton 4) ; « Exit » revient sur LOOP.
   précédente ou suivante qui en a ; au bout de la liste, on revient au début.
   En arrivant sur SAVES : le morceau chargé, sinon le dernier choisi, sinon
   le plus récent.
-  Le nom s'affiche pour l'instant dans le journal du pont seulement.
+- **Nom du morceau** : dans PiPedal, DLS Drum, section Song, sélecteur
+  **Saved** (fichiers `.dlsm` du dossier « DLS Saved »). Choisir un morceau
+  dans Saved le charge (à l'arrêt, sinon au prochain Stop). Saved n'est pas
+  gardé dans les presets : changer de preset ne recharge pas de boucles.
 - **Sans DLS Drum dans le preset** : SAVES le dit (rangée du bas rouge) ;
   choisir un preset avec DLS Drum et DLS Looper.
 - **Couleurs** : Prev/Next cyan (gris : aucun) ; Load jaune (vert : déjà
@@ -180,5 +183,5 @@ jusque-là). Sans appui : session complète, carte et Wi-Fi inchangés.
 ## À venir
 
 - Boucle globale par-dessus toutes les parties (un jour).
-- SAVES : afficher le nom du morceau dans PiPedal ; « Écouter ».
+- SAVES : « Écouter ».
 - Mode libre, écran OLED, installateur pour un Pi neuf.
