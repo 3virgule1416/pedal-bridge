@@ -760,6 +760,7 @@ int part_loop(int pi);
 int phrase_ticks(const std::vector<int> &ph);
 void select_loop(uint32_t v);
 extern int g_lp_part;
+extern int g_cap_page;
 extern double g_part_start, g_phrase_len;
 extern bool g_loops_off;
 
@@ -2125,6 +2126,9 @@ void seq_stopped()
     g_seq.click_last = false;
     g_seq.resume_pos = 0;
     g_seq.next_loop.clear();
+    if (g_cap_page != 3 && !g_kit_resume)             // la chanson repart du début (PARTS : la partie choisie ; Kit en jouant : la même)
+        for (int i = 0; i < (int)g_song.parts.size(); i++)
+            if (g_seq.var[i] >= 0) { g_seq.part = i; break; }
     if (!phrase_of(g_seq.part).empty()) {             // partie affichée (sinon : celle qui jouait)
         g_seq.loop = phrase_of(g_seq.part);
         g_seq.loop_part = g_seq.part;
