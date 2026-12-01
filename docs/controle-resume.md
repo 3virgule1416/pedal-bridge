@@ -53,7 +53,7 @@ Tes liaisons dans PiPedal (CC 1 à 10, canal 1). Les DEL suivent PiPedal :
 
 | | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
-| **Haut** | « Part< » partie ◀ | « Part> » partie ▶ | « Clear » *(long : la boucle ; très long : toutes)* | « Saves » *(à venir)* | « Drum » → DRUM |
+| **Haut** | « Part< » partie ◀ | « Part> » partie ▶ | « Clear » la boucle *(long : toutes)* | « Saves » *(à venir)* | « Drum » → DRUM |
 | **Bas** | « Rec » Rec / Dub | « Play » Play / Mute | « Undo » *(long : Redo)* | « Fill » *(long : Break)* | « Loops » boucles on/off *(long : batterie on/off)* |
 
 - **Une boucle par partie** : Verse = boucle 1, Pre-Chorus = 2, Chorus = 3,
@@ -132,7 +132,7 @@ On y va par « Saves » (LOOP, bouton 4) ; « Exit » revient sur LOOP.
 | | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
 | **Haut** | « Prev » morceau ◀ *(long : chanson ◀)* | « Next » morceau ▶ *(long : chanson ▶)* | « Load » charger *(long)* | « New » nouveau *(long)* | « Exit » → LOOP |
-| **Bas** | « Save » sauver (nouveau) | « Overw » écraser le morceau chargé *(long)* | « Lstn » écouter *(à venir)* | — | « Del » effacer *(très long)* |
+| **Bas** | « Save » sauver (nouveau) | « Overw » écraser le morceau chargé *(long)* | « Lstn » écouter *(à venir)* | — | « Del » effacer *(long)* |
 
 - Un **morceau** = la batterie (chanson, kit, tempo, variations, intro,
   outro) + les boucles, chacune avec sa partie. Plusieurs par chanson,

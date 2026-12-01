@@ -3758,9 +3758,9 @@ void loop_key(pb_ctl *k, int key, int when)
             r = drum_button(k, key ? PB_DBTN_PART_NEXT : PB_DBTN_PART_PREV);   // Part ◀ ▶ (la boucle suit)
         }
         break;
-    case 2:                                            // Effacer (long : la boucle ; très long : toutes)
-        if (when == 2) r = looper_button(PB_BTN_CLEAR);
-        if (when == 4) r = loops_clear_all();
+    case 2:                                            // Clear : court = la boucle ; long = toutes
+        if (when == 1) r = looper_button(PB_BTN_CLEAR);
+        if (when == 2) r = loops_clear_all();
         break;
     case 3: if (when == 0) { g_mor_song = g_song_rel; g_mor_idx = -1; cap_page(6); } break;   // → SAVES
     case 4: if (when == 0) cap_page(1); break;         // → DRUM
@@ -3792,9 +3792,7 @@ void loop_page_key(pb_ctl *k, int key, bool down)
         g_held = {4, key, now_s(), 0, false};
         if (!loop_waits(key) || key == 8) loop_key(k, key, 0);   // Fill : dès l'appui
     } else if (g_held.page == 4 && g_held.key == key) {
-        if (key == 2) {                                // Effacer : très long au relâchement (long : fait à 0,5 s)
-            if (now_s() - g_held.t >= VERY_LONG_S) loop_key(k, key, 4);
-        } else if (!g_held.long_done) loop_key(k, key, 1);
+        if (!g_held.long_done) loop_key(k, key, 1);
         g_held = Held();
     }
 }
@@ -4160,8 +4158,8 @@ void saves_key(pb_ctl *k, int key, int when)
         }
         break;
     case 7: if (when == 0) r = "Écouter : à venir"; break;
-    case 9:                                            // Effacer (très long)
-        if (when == 4) r = g_mor_idx >= 0 && g_mor_idx < (int)g_mor_list.size() ? mor_delete(g_mor_list[g_mor_idx]) : "aucun morceau choisi";
+    case 9:                                            // Effacer (long)
+        if (when == 2) r = g_mor_idx >= 0 && g_mor_idx < (int)g_mor_list.size() ? mor_delete(g_mor_list[g_mor_idx]) : "aucun morceau choisi";
         break;
     }
     if (!r.empty()) say("Captain SAVES : %s", r.c_str());
@@ -4177,8 +4175,7 @@ void saves_page_key(pb_ctl *k, int key, bool down)
         g_held = {6, key, now_s(), 0, false};
         if (!saves_waits(key)) saves_key(k, key, 0);
     } else if (g_held.page == 6 && g_held.key == key) {
-        if (key == 9) { if (now_s() - g_held.t >= VERY_LONG_S) saves_key(k, key, 4); }
-        else if (!g_held.long_done && (key == 0 || key == 1)) saves_key(k, key, 1);
+        if (!g_held.long_done && (key == 0 || key == 1)) saves_key(k, key, 1);
         g_held = Held();
     }
 }
@@ -4307,7 +4304,7 @@ void cap_tick(pb_ctl *k)
         const int nl = part_loop(g_seq.part);
         if (nl >= 0 && nl != g_sel) select_loop((uint32_t)(nl + 1));
     }
-    if (g_held.page == 6 && g_held.key >= 0 && saves_waits(g_held.key) && g_held.key != 9 && !g_held.long_done &&
+    if (g_held.page == 6 && g_held.key >= 0 && saves_waits(g_held.key) && !g_held.long_done &&
         now_s() - g_held.t >= LONG_S) {                // page SAVES : action longue dès 0,5 s
         g_held.long_done = true;
         saves_key(k, g_held.key, 2);
