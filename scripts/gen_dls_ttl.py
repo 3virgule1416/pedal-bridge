@@ -174,6 +174,7 @@ Needs the pedal_bridge client and Hydrogen running on the Raspberry Pi (scripts/
 
 
 SONG = G + "song"
+SAVED = G + "saved"
 # Liste Kit : les .kit de scripts/kits, en ordre alphabétique (le pont lit le
 # même dossier dans le même ordre : numéro de la liste -> fichier .kit).
 KITS = sorted(f[:-4] for f in os.listdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "kits"))
@@ -270,6 +271,8 @@ def drum_plugin(uri, name, label, stereo):
     lv2:extensionData state:interface ;
     patch:readable <{SONG}> ;
     patch:writable <{SONG}> ;
+    patch:readable <{SAVED}> ;
+    patch:writable <{SAVED}> ;
     lv2:port
 """)
     ui = f"""<{uri}> pipedal_ui:ui <{uri}#ui> .
@@ -287,6 +290,17 @@ def drum_plugin(uri, name, label, stereo):
             a pipedal_ui:fileType ; rdfs:label "Hydrogen song" ;
             pipedal_ui:fileExtension ".h2song" ; pipedal_ui:mimeType "application/octet-stream"
         ]
+    ] , [
+        a pipedal_ui:fileProperty ;
+        rdfs:label "Saved" ;
+        pipedal_ui:directory "DLS Saved" ;
+        lv2:index {song_index} ;
+        pg:group <{G}song_g> ;
+        pipedal_ui:patchProperty <{SAVED}> ;
+        pipedal_ui:fileTypes [
+            a pipedal_ui:fileType ; rdfs:label "Saved song (drums and loops)" ;
+            pipedal_ui:fileExtension ".dlsm" ; pipedal_ui:mimeType "application/octet-stream"
+        ]
     ] .
 
 """
@@ -297,6 +311,12 @@ SONG_PARAM = f"""<{SONG}>
     a lv2:Parameter ;
     rdfs:label "Song" ;
     mod:fileTypes "h2song" ;
+    rdfs:range atom:Path .
+
+<{SAVED}>
+    a lv2:Parameter ;
+    rdfs:label "Saved" ;
+    mod:fileTypes "dlsm" ;
     rdfs:range atom:Path .
 
 """

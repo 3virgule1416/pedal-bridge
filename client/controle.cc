@@ -604,6 +604,10 @@ int g_ui_intro = 0, g_ui_outro = 0; // listes Intro (1 Off, 2 Metronome, 3.. A�
 int g_ui_kit = 0;                   // liste Kit (1..N) ; 0 : rien
 int g_ui_autofill = -1;             // Auto Fill (0 / 1) ; -1 : rien
 std::string g_ui_song;              // chemin à montrer dans le sélecteur Song (Browse) ; vide : rien
+std::string g_ui_saved;             // fichier .dlsm à montrer dans le sélecteur Saved ; vide : rien
+std::string g_saved_shown;          // dernier .dlsm montré par le pont (son écho n'est pas un choix)
+uint32_t g_saved_seq = 0;           // verrou de séquence du chemin Saved déjà lu
+std::string g_saved_req;            // .dlsm choisi dans PiPedal : chargé au prochain arrêt
 int g_ui_tempo_late = 0;          // BPM +/- : affiché une fois le bouton relâché
 double g_bpm_step_t = 0;          // dernier pas de BPM +/-
 const char *g_ui_tempo_skip = nullptr;   // bouton qu'on tourne : ne pas lui renvoyer sa valeur
@@ -639,7 +643,7 @@ void ui_flush()
      * retour arriverait en retard et ramènerait un ancien tempo. */
     if (g_ui_tempo_late && now_s() - g_bpm_step_t > 0.4) { g_ui_tempo = g_ui_tempo_late; g_ui_tempo_late = 0; }
     if (!g_ui_groove && !g_ui_tempo && !g_ui_part && g_ui_var < 0 && !g_ui_intro && !g_ui_outro && g_ui_song.empty() &&
-        !g_ui_kit && g_ui_autofill < 0) return;
+        g_ui_saved.empty() && !g_ui_kit && g_ui_autofill < 0) return;
     std::vector<PipedalSet> v;
     if (g_ui_kit) v.push_back({URI_DRUM, "kit", (float)(g_ui_kit - 1)});
     if (g_ui_autofill >= 0) v.push_back({URI_DRUM, "auto_fill", (float)g_ui_autofill});
@@ -648,8 +652,10 @@ void ui_flush()
     if (g_ui_intro) v.push_back({URI_DRUM, "intro", (float)(g_ui_intro - 1)});
     if (g_ui_outro) v.push_back({URI_DRUM, "outro", (float)g_ui_outro});
     if (!g_ui_song.empty()) v.push_back({URI_DRUM, "", 0.0f, "http://pedal-bridge.local/plugins/drum#song", g_ui_song});
+    if (!g_ui_saved.empty()) v.push_back({URI_DRUM, "", 0.0f, "http://pedal-bridge.local/plugins/drum#saved", g_ui_saved});
     g_ui_intro = g_ui_outro = 0;
     g_ui_song.clear();
+    g_ui_saved.clear();
     if (g_ui_part) { v.push_back({URI_DRUM, "part", (float)(g_ui_part - 1)}); expect_echo("part", g_ui_part); }
     if (g_ui_var >= 0) { v.push_back({URI_DRUM, "variation", (float)g_ui_var}); expect_echo("variation", g_ui_var); }
     g_ui_part = 0;
@@ -777,6 +783,8 @@ extern int g_mor_idx;
 extern std::vector<std::string> g_mor_list;
 extern std::string g_mor_loaded;
 std::vector<std::string> mor_scan(const std::string &rel);
+void mor_refresh_list();
+void show_saved(const std::string &dir);
 double size_beats(int abs);
 extern double g_part_start, g_phrase_len;
 extern bool g_loops_off;
@@ -1386,6 +1394,9 @@ bool apply_big_choice(pb_ctl *k)
 
 bool g_kit_resume = false;     // Kit changé en jouant (page BROWSE) : repartir une fois chargé
 
+std::string dlsm_dir(const std::string &f);
+std::string mor_load(pb_ctl *k, const std::string dir);
+
 void drum_song_poll(pb_ctl *k)
 {
     std::string path;
@@ -1398,6 +1409,19 @@ void drum_song_poll(pb_ctl *k)
         changed = true;
         /* Même style sur un autre kit : on garde le groove qui joue. */
         g_dr_song_groove = g_pattern >= 0 ? groove_rel() : (int)PB_LOAD_RLX(&k->drum_groove);
+    }
+    {                                                  // Saved : morceau choisi dans PiPedal
+        std::string sp;
+        if (read_seq_path(&k->drum_saved_seq, k->drum_saved, g_saved_seq, sp) && !sp.empty() && sp != g_saved_shown) {
+            g_saved_shown = sp;
+            g_saved_req = sp;
+            say("DLS Drum : Saved choisi : %s%s", sp.c_str(), transport_rolling() ? " (chargé au prochain arrêt)" : "");
+        }
+        if (!g_saved_req.empty() && !transport_rolling()) {
+            const std::string d = dlsm_dir(g_saved_req);
+            g_saved_req.clear();
+            say("DLS Drum : %s", d.empty() ? "fichier .dlsm illisible" : mor_load(k, d).c_str());
+        }
     }
     if (read_seq_path(&k->drum_song_seq, k->drum_song, g_dr_song_seq, path)) {
         /* Choix du preset : avec le groove du menu (sauvegardé avec lui).
@@ -3779,6 +3803,8 @@ void loop_key(pb_ctl *k, int key, int when)
                 for (int i = 0; i < (int)g_mor_list.size() && g_mor_idx < 0; i++)
                     if (!want.empty() && g_mor_list[i] == want) g_mor_idx = i;
             cap_page(6);
+            mor_refresh_list();
+            if (g_mor_idx >= 0 && g_mor_idx < (int)g_mor_list.size()) show_saved(g_mor_list[g_mor_idx]);
             if (!PB_LOAD_ACQ(&k->drum_owner)) {
                 mor_warn();
                 r = "DLS Drum absent du preset : choisis un preset avec DLS Drum (et DLS Looper)";
@@ -3982,6 +4008,49 @@ std::string beat_name(const std::string &rel)
 
 void mor_warn() { g_warn_until = now_s() + 1.0; }
 
+/* Un .dlsm par morceau dans « DLS Saved » (créé par le plugin DLS Drum, ouvert
+ * à tous) : son nom s'affiche dans le sélecteur Saved, et on peut y choisir
+ * un morceau. Contenu : « dossier=<dossier du morceau> ». */
+const char *SAVED_ROOT = "/var/pipedal/audio_uploads/DLS Saved";
+
+std::string dlsm_path(const std::string &dir)
+{
+    std::map<std::string, std::string> kv = mor_info(dir);
+    const std::string &song = kv["chanson"];
+    const size_t sl = song.rfind('/');
+    const std::string sub = sl == std::string::npos ? std::string() : "/" + song.substr(0, sl);
+    std::string name = kv["nom"];
+    for (char &c : name) if (c == '/') c = '-';
+    return std::string(SAVED_ROOT) + sub + "/" + name + ".dlsm";
+}
+
+void dlsm_write(const std::string &dir)
+{
+    if (access(SAVED_ROOT, W_OK) != 0) return;         // plugin DLS Drum pas encore à jour : rien
+    const std::string f = dlsm_path(dir);
+    mkdirs(f.substr(0, f.rfind('/')));
+    std::ofstream o(f, std::ios::trunc);
+    o << "dossier=" << dir << "\n";
+}
+
+std::string dlsm_dir(const std::string &f)
+{
+    std::ifstream i(f);
+    std::string line;
+    while (std::getline(i, line))
+        if (line.compare(0, 8, "dossier=") == 0) return line.substr(8);
+    return "";
+}
+
+/* Montrer ce morceau dans le sélecteur Saved de PiPedal. */
+void show_saved(const std::string &dir)
+{
+    if (dir.empty() || access(SAVED_ROOT, W_OK) != 0) return;
+    dlsm_write(dir);
+    g_ui_saved = dlsm_path(dir);
+    g_saved_shown = g_ui_saved;
+}
+
 /* Sauve les boucles et la batterie dans dir (vide : un nouveau morceau). */
 std::string mor_save(std::string dir, bool autosave)
 {
@@ -4005,6 +4074,7 @@ std::string mor_save(std::string dir, bool autosave)
         if (a != std::string::npos) name.erase(a);         // écrasé à la main : plus « auto »
     }
     if (!mkdirs(dir)) return "erreur : impossible de créer " + dir;
+    const std::string old_dlsm = file_size(dir + "/info.txt") > 0 ? dlsm_path(dir) : std::string();
     std::ofstream info(dir + "/info.txt.tmp", std::ios::trunc);
     info << "nom=" << name << "\n" << "chanson=" << g_song_rel << "\n" << "kit=" << g_dr_kit_sel << "\n";
     char t[32];
@@ -4023,6 +4093,9 @@ std::string mor_save(std::string dir, bool autosave)
     }
     info.close();
     rename((dir + "/info.txt.tmp").c_str(), (dir + "/info.txt").c_str());
+    if (!old_dlsm.empty() && old_dlsm != dlsm_path(dir)) unlink(old_dlsm.c_str());   // nom changé (« (auto) » enlevé)
+    dlsm_write(dir);
+    if (!autosave) show_saved(dir);
     g_mor_dirty = false;
     if (!autosave) g_mor_loaded = dir;
     g_mor_song = g_song_rel;
@@ -4108,6 +4181,7 @@ std::string mor_load(pb_ctl *k, const std::string dir)   // copie : la sauvegard
     }
     g_mor_dirty = false;
     g_mor_loaded = dir;
+    show_saved(dir);
     for (int i = 0; i < (int)g_song.parts.size(); i++)   // prochain Play : du début (intro, 1re partie)
         if (g_seq.var[i] >= 0) { g_seq.part = i; break; }
     g_start_plain = false;
@@ -4124,7 +4198,9 @@ std::string mor_delete(const std::string dir)
     std::string rel = dir.substr(mor_root().size() + 1);
     for (char &c : rel) if (c == '/') c = '_';
     const std::string to = trash + "/" + rel + "-" + std::to_string((long)time(nullptr));
+    const std::string dl = dlsm_path(dir);
     if (rename(dir.c_str(), to.c_str()) != 0) return "erreur : effacement impossible";
+    if (file_size(dl) >= 0) rename(dl.c_str(), (to + ".dlsm").c_str());
     if (g_mor_loaded == dir) g_mor_loaded.clear();
     g_mor_list = mor_scan(g_mor_song);
     if (g_mor_idx >= (int)g_mor_list.size()) g_mor_idx = (int)g_mor_list.size() - 1;
@@ -4157,6 +4233,7 @@ void saves_key(pb_ctl *k, int key, int when)
         if (when == 1) {
             mor_refresh_list();
             if (!g_mor_list.empty()) g_mor_idx = (g_mor_idx + (key ? 1 : -1) + (int)g_mor_list.size()) % (int)g_mor_list.size();
+            if (g_mor_idx >= 0 && g_mor_idx < (int)g_mor_list.size()) show_saved(g_mor_list[g_mor_idx]);
             r = mor_describe();
         }
         if (when == 2) {
@@ -4167,6 +4244,7 @@ void saves_key(pb_ctl *k, int key, int when)
             g_mor_song = v[(i + (int)v.size()) % (int)v.size()];
             g_mor_list = mor_scan(g_mor_song);
             g_mor_idx = (int)g_mor_list.size() - 1;
+            if (g_mor_idx >= 0) show_saved(g_mor_list[g_mor_idx]);
             r = beat_name(g_mor_song) + " : " + mor_describe();
         }
         break;

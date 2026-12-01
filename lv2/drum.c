@@ -39,6 +39,7 @@
 #include <sys/stat.h>
 
 #define SONG_DIR "/var/pipedal/audio_uploads/DLS Drums"
+#define SAVED_DIR "/var/pipedal/audio_uploads/DLS Saved"
 
 /* Ports de contrôle après les ports audio, rangés par section (PiPedal ouvre
  * une nouvelle boîte dès que la section change d'un port au suivant). */
@@ -78,7 +79,7 @@ enum { LINK_NONE = 0, LINK_NO_AUDIO = 1, LINK_OK = 2 };
 typedef struct { uint32_t held, next; } Hold;      /* en trames */
 
 /* Propriété « fichier » (sélecteur de PiPedal). */
-enum { F_SONG = 0, F_NUM };
+enum { F_SONG = 0, F_SAVED, F_NUM };             /* Saved : pas dans l'état du preset */
 typedef struct {
     LV2_URID urid;
     char     path[PB_CTL_PATH];
@@ -134,8 +135,10 @@ static LV2_Handle instantiate_common(double rate, int stereo, const LV2_Feature 
         p->u_property = m->map(m->handle, LV2_PATCH__property);
         p->u_value = m->map(m->handle, LV2_PATCH__value);
         p->f[F_SONG].urid = m->map(m->handle, PB_URI_DRUM_SONG);
+        p->f[F_SAVED].urid = m->map(m->handle, PB_URI_DRUM_SAVED);
         lv2_atom_forge_init(&p->forge, m);
         make_dir(SONG_DIR);
+        make_dir(SAVED_DIR);                     /* le pont y range les .dlsm */
     }
     p->stereo = stereo;
     p->rate = (uint32_t)(rate + 0.5);
@@ -304,6 +307,7 @@ static void run(LV2_Handle h, uint32_t n)
     if (PB_LOAD_ACQ(&ctl->drum_owner) == p->me) {
         if (p->map) {
             if (p->f[F_SONG].publish) { publish_path(&ctl->drum_song_seq, ctl->drum_song, p->f[F_SONG].path); p->f[F_SONG].publish = 0; }
+            if (p->f[F_SAVED].publish) { publish_path(&ctl->drum_saved_seq, ctl->drum_saved, p->f[F_SAVED].path); p->f[F_SAVED].publish = 0; }
         }
         PB_STORE_RLX(&ctl->drum_groove, (uint32_t)groove);
         PB_STORE_RLX(&ctl->drum_var, (uint32_t)var);
@@ -382,7 +386,7 @@ static LV2_State_Status save(LV2_Handle h, LV2_State_Store_Function store, LV2_S
     (void)flags; (void)f;
     Drum *p = (Drum *)h;
     if (!p->map) return LV2_STATE_SUCCESS;
-    for (int i = 0; i < F_NUM; i++) {
+    for (int i = 0; i < F_SAVED; i++) {                     /* Saved : pas dans le preset */
         const LV2_State_Status st = store(sh, p->f[i].urid, p->f[i].path, strlen(p->f[i].path) + 1, p->u_path,
                                           LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
         if (st != LV2_STATE_SUCCESS) return st;
@@ -396,7 +400,7 @@ static LV2_State_Status restore(LV2_Handle h, LV2_State_Retrieve_Function retrie
     (void)flags; (void)f;
     Drum *p = (Drum *)h;
     if (!p->map) return LV2_STATE_SUCCESS;
-    for (int i = 0; i < F_NUM; i++) {
+    for (int i = 0; i < F_SAVED; i++) {                     /* Saved : pas dans le preset */
         FileProp *F = &p->f[i];
         size_t size;
         uint32_t type, fl;

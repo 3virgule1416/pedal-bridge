@@ -165,9 +165,16 @@ typedef struct pb_ctl {
     uint8_t  pad9[60];
     char     drum_kit[PB_CTL_PATH];
 
+    /* Morceau sauvé choisi dans DLS Drum (sélecteur « Saved », fichier .dlsm
+     * du dossier « DLS Saved »), même verrou. Un ancien plugin laisse des
+     * zéros : chemin vide. */
+    uint32_t drum_saved_seq;
+    uint8_t  pad10[60];
+    char     drum_saved[PB_CTL_PATH];
+
     /* Réservé. Un fichier créé par une version plus ancienne a des zéros ici :
      * les nouveaux champs ne font qu'ajouter, la version reste 1. */
-    uint8_t  reserved[PB_CTL_BYTES - 10 * 64 - 2 * PB_CTL_PATH];
+    uint8_t  reserved[PB_CTL_BYTES - 11 * 64 - 3 * PB_CTL_PATH];
 } pb_ctl;
 
 /* Compteur du bouton b de DLS Drum (les 16 premiers sur la ligne 6, les
