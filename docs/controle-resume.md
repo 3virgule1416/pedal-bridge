@@ -149,8 +149,8 @@ On y va par « Saves » (LOOP, bouton 4) ; « Exit » revient sur LOOP.
 - **BROWSE avec des boucles** : Style, Type, Beat changent la batterie
   **sous tes boucles** (seulement les chansons de la même mesure, 3/4 ou
   4/4) ; BROWSE ne vide jamais les boucles. **Nouvelle chanson** : SAVES,
-  Save puis New (tenu). Chanson d'une autre mesure choisie dans PiPedal : les
-  boucles sont sauvées toutes seules (« Rock 3 (auto) »), puis vidées.
+  Save puis New (tenu). Chanson d'une autre mesure choisie dans PiPedal :
+  **refusée** (la chanson reste, la rangée du bas clignote rouge).
 - **Tempo figé** tant qu'une boucle existe (BPM ±, Tap, Tempo refusés) ;
   Clear pour changer de tempo.
 

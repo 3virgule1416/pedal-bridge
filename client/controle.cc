@@ -1283,6 +1283,7 @@ void load_index(const std::string &big)
 
 bool g_mor_loading = false;                        // chargement d'un morceau : pas de sauvegarde auto
 std::string mor_autosave();
+void mor_warn();
 void loops_clear();
 
 /* Choix (kit, chanson) avec le gros morceau. Retourne false si on doit
@@ -1339,11 +1340,13 @@ bool apply_big_choice(pb_ctl *k)
         const bool three_new = std::fabs(size_beats(it->second.first) - 3.0) < 0.01;
         const bool three_old = !g_seq.loop.empty() && std::fabs(size_beats(g_seq.loop[0]) - 3.0) < 0.01;
         if (three_new == three_old) say("DLS Drum : boucles gardées sur la nouvelle chanson");
-        else {
-            say("DLS Drum : mesure différente : boucles sauvées et vidées");
-            if (transport_rolling()) say("DLS Drum : %s", stop_all().c_str());   // sauver en jouant ferait buter la batterie
-            say("DLS Drum : %s", mor_autosave().c_str());
-            loops_clear();
+        else {                                         // autre mesure (choisie dans PiPedal) : refusée
+            say("DLS Drum : %s : autre mesure que les boucles, refusé (SAVES : Save puis New pour changer)",
+                it->first.c_str());
+            g_dr_song_sel = songs + "/" + g_song_rel;  // on reste sur la chanson d'avant
+            g_ui_song = g_dr_song_sel;                 // le sélecteur de PiPedal y revient
+            mor_warn();
+            return true;
         }
     }
     g_off = it->second.first;

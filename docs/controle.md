@@ -436,7 +436,7 @@ Bridge, Outro, AutoFill, Back, Next.
 
 Décidé le 2026-11-30 : BROWSE garde toujours les boucles (seulement les
 chansons de la même mesure) ; nouvelle chanson : SAVES, Save puis New ;
-chanson d'une autre mesure (PiPedal) : boucles sauvées (« auto ») puis vidées ; tempo
+chanson d'une autre mesure choisie dans PiPedal : refusée (avertissement) ; tempo
 figé tant qu'une boucle existe (comme l'Aeros) ; carte verrouillée : rien
 n'est sauvé (avertissement). Morceaux : `~/dls-morceaux/<chanson>/NNN/`
 (`info.txt` : nom, chanson, kit, tempo, intro, outro, `var.<partie>`,
