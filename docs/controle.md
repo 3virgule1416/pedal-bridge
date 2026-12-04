@@ -35,7 +35,7 @@ suivante, ou du cycle), jamais au moment approximatif de l'appui.
 | Pages du **MIDI Captain** DRUM, BROWSE, PARTS | jouer et régler la batterie au pied | fait (§7) |
 | Double switch A/B par le pont | presets (mode PiPedal) ; Play/Stop, End, Part ▶ (mode Drum) ; changer de mode | fait (§7.3) |
 | Page LOOPER du Captain, sections | boucles au pied, enchaîner | à faire (§9) |
-| Écran OLED | état lisible | à faire (§11) |
+| Écran OLED | état lisible | fait (§11) |
 
 **Démarrage du Pi** (services systemd, `scripts/systemd/`, sous le compte
 `pedalboard`) :
@@ -523,7 +523,13 @@ morceaux.
   partie et variation, sans intro, **à la mesure 1** (pour rester calé avec les
   boucles). À l'arrêt : chargement tout de suite.
 - **Metronome** : DEL verte allumé, rouge éteint.
-- **Mode démo** (en jouant) : la chanson se déroule en boucle comme une vraie :
+- **Avec des boucles : pas de démo** (décidé le 2026-12-03 : BROWSE sert à
+  essayer d'autres batteries sous les boucles). Play joue comme sur LOOP ou
+  DRUM (la partie, sa boucle) ; Style, Type, Beat changent la batterie à la
+  mesure suivante **sur la même partie** (même nom ; la boucle continue sans
+  repartir) ; à l'arrêt, Play reprend cette partie. Part ◀ ▶ (8, 9) : comme
+  B (transition, fin de la boucle attendue).
+- **Mode démo** (sans boucles, en jouant) : la chanson se déroule en boucle comme une vraie :
   Intro, puis **deux fois** [Verse ×2, Pre-Chorus, Chorus ×2, Bridge], puis
   Outro (sinon fill + coup final), **une mesure sans batterie**, et on
   recommence. Parties à None sautées ; fill entre deux parties si Auto Fill ;
@@ -716,7 +722,9 @@ refrain).
   (CC BY-SA, Glen MacArthur), DeathMetal (CC-BY, Archman ; ancien format :
   `scripts/modele_kit.py`, `--gain 5`), plus GMRockKit d'Hydrogen.
 
-## 11. Écran OLED (en cours)
+## 11. Écran OLED
+
+État (2026-12-03) : **fait**, vu sur le vrai écran et sur un vrai démarrage.
 
 Waveshare 2,42 po, SSD1309, 128 × 64, en SPI.
 
@@ -730,15 +738,63 @@ Waveshare 2,42 po, SSD1309, 128 × 64, en SPI.
 | DC | données/commande | 22 / GPIO 25 |
 | RST | reset | 13 / GPIO 27 |
 
-- **Branché et activé** (2026-12-03) : `dtparam=spi=on` dans
-  `/boot/firmware/config.txt` (ligne 8), `/dev/spidev0.0` ; DC et RST sur
-  `gpiochip` à 54 lignes (RP1), lignes 25 et 27. `pedalboard` est dans les
-  groupes `spi` et `gpio`. Test : `python3 tools/oled_test.py` (cadre, coins,
-  « DLS OK » ; `off` éteint l'écran), vu à l'endroit, sans réglage.
-- Programme `pb_display` (C, `spidev` + `libgpiod`) : il lit l'état du pont et
-  affiche ce que PiPedal et le Captain ne peuvent pas : **noms du Style, du
-  Type et du Beat**, partie et variation, tempo, mesure et temps, état des
-  boucles. Mise en page d'abord en images PNG sur le PC.
+- **Branchement** : `dtparam=spi=on` dans `/boot/firmware/config.txt`
+  (ligne 8), `/dev/spidev0.0` ; DC et RST sur le `gpiochip` à 54 lignes
+  (RP1), lignes 25 et 27, par l'interface du noyau (`linux/gpio.h`, sans
+  bibliothèque). `pedalboard` est dans les groupes `spi` et `gpio`. Test :
+  `python3 tools/oled_test.py` ; maquettes : `tools/oled_maquettes.py`.
+- **`pb_display`** (`client/pb_display.cc`, service `pb-display`) : polices
+  Terminus de la console (`/usr/share/consolefonts`, Lat15, accents compris) :
+  6 × 12 (21 lettres), 8 × 16, 10 × 20 en gros (12 lettres) ; petits
+  chiffres maison 3 × 5 pour les places (« 3/7 »). Un nom trop long passe en
+  8 × 16, puis défile (début 2 s, glisse à 20 points/s, fin 2 s, retour).
+  25 images/s au plus, envoi seulement si l'image change (~0,3 % du
+  processeur). Arrêt : écran éteint, sauf pendant un redémarrage pour la
+  carte (« redémarrage... » reste).
+- **D'où vient l'état** (fichiers clé=valeur dans `/dev/shm`) :
+  `pb-ecran` (le pont, 20 fois/s, réécrit au moins toutes les 0,5 s : plus
+  vieux que 1,5 s = pont absent -> PEDAL), `pb-ecran-pedal` (pb_leds : preset,
+  snapshot, dernier effet activé ou désactivé), `pb-demarrage` (pb_demarrage :
+  fenêtre START), `pb-boot` (dls-demarrage.sh : session ou PiPedal seul,
+  hotspot).
+- **Pages** (suivent le Captain) :
+  - **PEDAL** : preset en gros, snapshot en haut à droite, « preset 4/12 ».
+    Effet activé ou désactivé (bouton, page web) : son nom (titre donné dans
+    PiPedal, sinon le plugin ; bascule liée : + le réglage) et **ON** plein
+    ou **OFF** contour, 1,5 s.
+  - **DRUM** : Style > Type, Beat · kit, partie en gros et variation, tempo et
+    mesure, cases des temps ; « > PARTIE » en attente d'un changement.
+  - **BROWSE** : Style, Type, Beat avec leur place dans la liste (comme
+    browse() : avec des boucles, seulement la même mesure), le kit ; en bas :
+    « Play : démo », ou avec des boucles la partie et sa variation et
+    « boucles ».
+  - **PARTS** : la partie choisie en gros ; en bas, sa valeur (None, Var. A…,
+    Off, Metronome, Intro A…, Outro A…) et sa place sur combien.
+  - **LOOP** : les 4 boucles (longueur en mesures, état : joue, REC, DUB, att.
+    qui clignote, mute, pause), la choisie en négatif ; barre du tour avec un
+    repère par mesure, « mes. 2/4 » ; en bas : tempo, et refusé / attente /
+    boucles off / batt. off.
+  - **SAVES** : morceau en gros, sa place, sa chanson, chargé · modifié,
+    refusé.
+- **Démarrage du Pi** (`--service` : seulement si le Pi vient de démarrer,
+  pas à une relance du service) : animation (aperçu validé :
+  `oled_animation_demarrage_v4`, ~6,4 s : éclair, deux électriques croisées,
+  flash, crâne, parasites, DAVIS qui tombe lettre par lettre, la lame,
+  « PEDALBOARD SYSTEM », fondu par le contraste), dessinée en vectoriel sur
+  une grille 4 × 4 plus fine et seuillée ; puis la fenêtre START (3 choix,
+  un choix changé en négatif, secondes et barre qui se vide) ; changement de
+  carte : cadenas et « redémarrage... » ; puis DÉMARRAGE : PiPedal (`ppdl_main`
+  et preset lu par pb_leds), Batterie (`h2cli`), Looper (`sooperlooper`),
+  Pont (`pb-ecran` frais) passent à « ok » (PiPedal seul : la première ;
+  hotspot : l'adresse) ; tout prêt (ou 150 s) : DAVIS encore une fois, puis
+  les pages. Mesuré : animation à 4,4 s du démarrage (dès que `/dev/spidev0.0`
+  existe ; le programme l'attend), START à l'écran vers 10,8 s.
+- À la main : `pb_display --demarrage` (toute la séquence), `--logo` (DAVIS),
+  `off`.
+- **Déploiement** : `deploy.sh` garde l'heure de `gros_morceau.py` et des
+  `.kit` qui n'ont pas changé (sinon tous les gros morceaux deviennent
+  périmés à chaque déploiement : refaits au démarrage, et le pont refuse de
+  changer de chanson en jouant).
 
 ## 11 bis. Fenêtre de démarrage, hotspot et carte verrouillée
 
@@ -840,8 +896,7 @@ ou le gardien la remettent de toute façon).
 
 ## 12. Suite
 
-1. **Écran OLED** (§11).
-2. **À la fin : installateur** pour un Raspberry Pi neuf (paquets, Hydrogen
+1. **À la fin : installateur** pour un Raspberry Pi neuf (paquets, Hydrogen
    1.2.7, plugins, services, sudoers, logind, pages du Captain), à partir de
    `docs/installations.md`.
 

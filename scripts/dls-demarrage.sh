@@ -25,6 +25,8 @@ for kv in ${choix#CHOIX }; do
   esac
 done
 echo "dls-demarrage : $choix (carte verrouillée maintenant : $lock_now)"
+# Pour l'écran OLED (pb_display) : ce qui démarre.
+printf 'mode=%s\nwifi=%s\n' "$([ "$pedal" = 1 ] && echo pedal || echo session)" "$wifi" > /dev/shm/pb-boot
 
 # Hotspot : seulement pour ce démarrage (éteint sinon). En arrière-plan : il
 # attend PiPedal, la session n'a pas à l'attendre.

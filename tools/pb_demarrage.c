@@ -154,6 +154,23 @@ static void ping_key(void)
 
 enum { ORANGE = 0xFF6E00, GREEN = 0x00FF00, BLUE = 0x0040FF, RED = 0xFF0000, OFF = 0 };
 
+/* État de la fenêtre dans le drapeau, pour l'écran OLED (pb_display) :
+ * etat=attente|fenetre|redemarre, carte actuelle et choisie, choix, temps. */
+static void write_flag(const char *etat, int lock0, int lock, int wifi, int pedal, int left, int win)
+{
+    static char last[256];
+    char s[256];
+    snprintf(s, sizeof s, "etat=%s\nlock0=%d\nlock=%d\nwifi=%d\npedal=%d\nreste=%d\nfenetre=%d\n", etat, lock0, lock,
+             wifi, pedal, left, win);
+    if (!strcmp(s, last)) return;
+    strcpy(last, s);
+    FILE *f = fopen("/dev/shm/pb-demarrage.tmp", "w");
+    if (!f) return;
+    fputs(s, f);
+    fclose(f);
+    rename("/dev/shm/pb-demarrage.tmp", FLAG);
+}
+
 int main(int argc, char **argv)
 {
     double window = 18.0;
@@ -184,10 +201,7 @@ int main(int argc, char **argv)
     }
     fprintf(stderr, "pb_demarrage : Captain vu (client %d:%d) à %.1f s du démarrage du Pi\n", cap_c, cap_p, uptime_s());
     connect_captain();
-    {
-        FILE *f = fopen(FLAG, "w");
-        if (f) fclose(f);
-    }
+    write_flag("attente", lock0, lock, wifi, pedal, (int)window, (int)window);
     {
         /* Ping jusqu'à la réponse. Toutes les 10 s sans réponse : connexion
          * ALSA fermée et rouverte (au démarrage du Pi, celle ouverte trop tôt
@@ -253,6 +267,7 @@ int main(int argc, char **argv)
             phase += (t - last_t) * 2 * (1 + 5 * (1 - left));   /* 2 changements par clignotement */
             last_t = t;
             const int on = (int)phase % 2 == 0;
+            write_flag("fenetre", lock0, lock, wifi, pedal, (int)(end - t + 0.999), (int)window);
             if (on != lit || pedal != last_pedal || wifi != last_wifi || lock != last_lock) {
                 for (int k = 6; k <= 10; k++) key(k, pedal ? GREEN : on ? ORANGE : OFF);
                 key(5, wifi || on ? BLUE : OFF);
@@ -284,6 +299,7 @@ int main(int argc, char **argv)
          * dls-demarrage.sh lance pb_demarrage --fin. */
         for (int k = 2; k <= 10; k++) key(k, OFF);
         key(1, lock ? RED : GREEN);
+        write_flag("redemarre", lock0, lock, wifi, pedal, 0, (int)window);
         usleep(100000);
         fprintf(stderr, "pb_demarrage : carte %s au prochain démarrage, Captain laissé sur START\n",
                 lock ? "verrouillée" : "normale");

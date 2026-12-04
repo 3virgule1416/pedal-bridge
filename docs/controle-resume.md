@@ -91,7 +91,7 @@ Tes liaisons dans PiPedal (CC 1 à 10, canal 1). Les DEL suivent PiPedal :
 - **Tap** bat le tempo (vert si le métronome est allumé), rouge sur le 1.
 - **Fill** : fill de la partie, qui finit avec la mesure. **Crash** : un coup
   sur le prochain 1.
-- **Var ◀ ▶** : variation de la partie. **Batterie légère** : grosse caisse et
+- **Var ◀ ▶** : variation de la partie, en rond (après la dernière : A). **Batterie légère** : grosse caisse et
   caisse claire coupées (Var< blanc) ; rappui pour les remettre.
 - **Fill long** : deux fills à la suite.
 - **Part ◀** : partie précédente (B fait Part ▶). **Intro** : rejoue l'intro.
@@ -105,7 +105,10 @@ Tes liaisons dans PiPedal (CC 1 à 10, canal 1). Les DEL suivent PiPedal :
 | **Haut** | « Styl< » *(long : Kit ◀)* | « Styl> » *(long : Kit ▶)* | « Type< » | « Type> » | « Exit » → DRUM |
 | **Bas** | « Beat< » | « Beat> » | « Part< » | « Part> » | « Metr » métronome |
 
-- En jouant, BROWSE fait la **démo** : toute la chanson défile (intro,
+- **Avec des boucles** : pas de démo ; Play joue ta partie et sa boucle, et
+  Style, Type, Beat changent la batterie à la mesure suivante sous ta boucle
+  (même partie). Part ◀ ▶ (8, 9) : comme B.
+- Sans boucles, en jouant, BROWSE fait la **démo** : toute la chanson défile (intro,
   couplets, refrains, bridge, outro, puis une mesure sans batterie) ; Part ◀ ▶
   avancent ou reculent dans toute la chanson.
 - **Kit ◀ ▶** : change le kit (~2,5 s ; en jouant, reprise à la mesure 1).
@@ -180,12 +183,28 @@ la fin. Chaque choix est une bascule (un 2e appui annule) :
 Changer l'état de la carte fait redémarrer le Pi (le Captain reste sur START
 jusque-là). Sans appui : session complète, carte et Wi-Fi inchangés.
 
+## Écran OLED
+
+Il suit la page du Captain et montre ce que le Captain ne peut pas :
+
+- **PEDAL** : le preset, le snapshot ; un effet activé ou désactivé : son nom
+  et ON / OFF, 1,5 s.
+- **DRUM** : Style > Type, Beat et kit, la partie et sa variation, le tempo,
+  les temps de la mesure.
+- **BROWSE** : Style, Type, Beat avec leur place (« 3/7 ») ; en bas, la démo,
+  ou avec des boucles la partie qui joue.
+- **PARTS** : la valeur choisie (None, Var. A…, Intro…) et sa place.
+- **LOOP** : les 4 boucles (longueur, état), la progression du tour.
+- **SAVES** : le morceau, sa place, chargé ou modifié.
+- **Au démarrage** : l'animation, la fenêtre START (un choix changé passe en
+  négatif), les étapes du démarrage, puis DAVIS quand tout est prêt.
+
 ## À venir
 
 - Boucle globale par-dessus toutes les parties (un jour).
 - SAVES, « Écouter » (bouton 8, un jour) : à l'arrêt, charger le morceau et
   jouer toute la chanson une fois (ordre de la démo, chaque partie au moins
   un tour de sa boucle), puis s'arrêter ; en jouant : refusé.
-- Écran OLED, puis installateur pour un Pi neuf.
+- Installateur pour un Pi neuf.
 - Un jour : mode libre (le tempo déduit de la première boucle) ; chanson
   programmée (tours fixés par partie, enchaînement tout seul).

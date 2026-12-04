@@ -1,0 +1,19 @@
+[Unit]
+Description=DLS : écran OLED (animation au démarrage, puis l'état du pédalier)
+# Le plus tôt possible : seulement le SPI (module chargé) et les fichiers.
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+User=pedalboard
+Group=pedalboard
+SupplementaryGroups=spi gpio
+ExecStart=/home/pedalboard/pedal-bridge-build/build/pb_display --service
+Restart=always
+RestartSec=2
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

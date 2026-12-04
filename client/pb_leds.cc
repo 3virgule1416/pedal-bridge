@@ -300,6 +300,21 @@ bool g_dirty = true;
 std::string g_pb_name;                             // nom du pedalboard chargé
 std::vector<std::string> g_snap_names;             // noms des snapshots ("" : vide)
 std::vector<std::pair<long long, std::string>> g_presets;   // presets de la banque (id, nom)
+std::map<long long, std::string> g_names;          // effet -> nom (titre donné dans PiPedal, sinon le plugin)
+std::string g_msg;                                 // dernier effet activé ou désactivé (nom)
+int g_msg_on = 0, g_msg_n = 0;                     // g_msg_n : compteur (l'écran montre chaque nouveau)
+void ecran_pedal_write();
+
+/* Un effet vient d'être activé ou désactivé (bouton, page web) : à l'écran. */
+void effect_msg(long long id, const std::string &what, bool on)
+{
+    const auto it = g_names.find(id);
+    g_msg = it == g_names.end() ? std::string("?") : it->second;
+    if (!what.empty()) g_msg += " " + what;
+    g_msg_on = on;
+    g_msg_n++;
+    ecran_pedal_write();
+}
 
 void ecran_pedal_write()
 {
@@ -313,7 +328,8 @@ void ecran_pedal_write()
         if (snap.empty()) snap = "Snap " + std::to_string(g_selected + 1);
     }
     const std::string s = "preset=" + name + "\npi=" + std::to_string(idx) + "\npn=" +
-                          std::to_string(g_presets.size()) + "\nsnap=" + snap + "\n";
+                          std::to_string(g_presets.size()) + "\nsnap=" + snap + "\nmsg=" + g_msg + "\nmsgon=" +
+                          std::to_string(g_msg_on) + "\nmsgn=" + std::to_string(g_msg_n) + "\n";
     static std::string last;
     if (s == last) return;
     last = s;
@@ -327,12 +343,14 @@ void ecran_pedal_write()
 void load_pedalboard(const J &pb)
 {
     g_lit.clear();
+    g_names.clear();
     g_enabled.clear();
     g_values.clear();
     if (const J *items = pb.get("items"))
         for (const J &it : items->a) {
             const long long id = (long long)it.num("instanceId", -1);
             g_enabled[id] = it.num("isEnabled", 1) != 0;
+            g_names[id] = it.str("title").empty() ? it.str("pluginName") : it.str("title");
             const RGB col = color_of(it.str("iconColor"), EFFECT_DEFAULT);
             if (const J *cv = it.get("controlValues"))
                 for (const J &v : cv->a) g_values[{id, v.str("key")}] = v.num("value");
@@ -400,13 +418,20 @@ bool handle(const std::string &raw, bool may_paint)
     if (name == "currentPedalboard") load_pedalboard(*body);
     else if (name == "onPedalboardChanged") { if (const J *pb = body->get("pedalboard")) load_pedalboard(*pb); }
     else if (name == "onItemEnabledChanged") {
-        g_enabled[(long long)body->num("instanceId", -1)] = body->num("enabled") != 0;
+        const long long id = (long long)body->num("instanceId", -1);
+        const bool on = body->num("enabled") != 0;
+        if (g_enabled.count(id) && g_enabled[id] != on) effect_msg(id, "", on);
+        g_enabled[id] = on;
         g_dirty = true;
     } else if (name == "onControlChanged") {
         const std::pair<long long, std::string> k{(long long)body->num("instanceId", -1), body->str("symbol")};
         const double v = body->num("value");
         for (const Lit &l : g_lit)
-            if (l.id == k.first && l.symbol == k.second && g_values[k] != v) { g_values[k] = v; g_dirty = true; }
+            if (l.id == k.first && l.symbol == k.second && g_values[k] != v) {
+                if ((g_values[k] > 0.5) != (v > 0.5)) effect_msg(l.id, l.symbol, v > 0.5);   // bascule liée à un bouton
+                g_values[k] = v;
+                g_dirty = true;
+            }
     } else if (name == "onSelectedSnapshotChanged") {
         if (body->t == J::NUM) { g_selected = (int)body->n; g_dirty = true; ecran_pedal_write(); }
     } else if (name == "getPresets" || name == "onPresetsChanged") {
