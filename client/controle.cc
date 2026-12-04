@@ -1402,9 +1402,28 @@ bool apply_big_choice(pb_ctl *k)
     const std::string keep_name = keep_part && from >= 0 && from < (int)g_song.parts.size() ? g_song.parts[from] : "";
     const int keep_loop = part_loop(g_lp_part);
     const bool keep_plain = g_start_plain;
+    std::map<std::string, bool> keep_none;             // parties sautées (None) : la structure suit les boucles
+    if (!keep_name.empty())
+        for (int i = 0; i < (int)g_song.parts.size(); i++) {
+            const auto it = g_seq.var.find(i);
+            keep_none[g_song.parts[i]] = it != g_seq.var.end() && it->second < 0;
+        }
     seq_setup(PB_LOAD_RLX(&k->drum_part), g_dr_song_preset_var ? PB_LOAD_RLX(&k->drum_var) : UINT32_MAX);
     g_dr_song_preset_var = false;
     if (!keep_name.empty() && g_seq.active) {
+        /* Mêmes parties sautées que sur le beat d'avant (pas retenu pour ce
+         * beat : seulement le temps de ces boucles) ; variations : celles du beat. */
+        for (int i = 0; i < (int)g_song.parts.size(); i++) {
+            const auto it = keep_none.find(g_song.parts[i]);
+            if (it == keep_none.end()) continue;
+            if (it->second) g_seq.var[i] = -1;
+            else if (g_seq.var[i] < 0) g_seq.var[i] = 0;
+        }
+        if (g_seq.var[g_seq.part] < 0) {               // au moins une partie jouée
+            bool any = false;
+            for (const auto &kv2 : g_seq.var) any = any || kv2.second >= 0;
+            if (!any) g_seq.var[g_seq.part] = 0;
+        }
         int j = -1;
         for (int i = 0; i < (int)g_song.parts.size() && j < 0; i++)
             if (g_song.parts[i] == keep_name && g_seq.var[i] >= 0) j = i;
@@ -4752,6 +4771,16 @@ void ecran_write(pb_ctl *k)
         kv(key, std::to_string(st) + "," + std::to_string(bars));
     }
     kn("sel", g_sel + 1);
+    {                                                  // parties des boucles 1 à 4 : 2 jouée, 1 None (sautée), 0 absente
+        std::string pa;
+        for (int i = 1; i <= 4; i++) {
+            const int idx = g_seq.active ? part_idx(i) : -1;
+            const auto it = idx >= 0 ? g_seq.var.find(idx) : g_seq.var.end();
+            pa += std::to_string(idx < 0 ? 0 : it != g_seq.var.end() && it->second < 0 ? 1 : 2);
+            if (i < 4) pa += ',';
+        }
+        kv("pa", pa);
+    }
     /* Où en est la boucle choisie (comme le bouton qui bat le tempo, cap_tick). */
     long long pos = 0, len = 0;
     if (bbt && g_sel >= 0 && g_sel < (int)g_loops.size()) {

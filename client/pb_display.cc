@@ -527,19 +527,37 @@ void screen_loop(Fb &fb, const KV &k)
     const int sel = num(k, "sel", 1);
     const bool blink = std::fmod(now_s(), 0.5) < 0.25;
     static const char *WORD[] = {"?", "-", "att.", "REC", "DUB", "joue", "mute", "pause", "..."};
+    static const char *PART[] = {"Ver", "Pre", "Cho", "Bri"};   // boucle 1 Verse … 4 Bridge
+    int pa[4] = {2, 2, 2, 2};                          // 2 jouée, 1 None (sautée), 0 absente du beat
+    std::sscanf(str(k, "pa").c_str(), "%d,%d,%d,%d", &pa[0], &pa[1], &pa[2], &pa[3]);
     for (int i = 0; i < 4; i++) {
         char key[3] = {'l', (char)('1' + i), 0};
         const std::string v = str(k, key);
         const int st = std::atoi(v.c_str());
         const size_t c = v.find(',');
         const int bars = c == std::string::npos ? 0 : std::atoi(v.c_str() + c + 1);
-        const bool on = i + 1 == sel;
+        const bool on = i + 1 == sel, active = pa[i] == 2;
         const int x = i * 32;
-        fb.rect(x, 15, 31, 27, on);
-        std::string top = std::to_string(i + 1);
-        if (bars > 0) top += " " + std::to_string(bars) + "m";
-        fb.text(S, x + 16, 16, top, !on, 'c');
-        if (st != 2 || blink) fb.text(S, x + 16, 28, st >= 0 && st <= 8 ? WORD[st] : "?", !on, 'c');
+        if (active) fb.rect(x, 15, 31, 27, on);
+        else {                                         // partie sautée ou absente : cadre pointillé
+            if (on) fb.rect(x, 15, 31, 27, true);
+            for (int p = 0; p < 31; p += 2) { fb.px(x + p, 15, !on); fb.px(x + p, 41, !on); }
+            for (int p = 0; p < 27; p += 2) { fb.px(x, 15 + p, !on); fb.px(x + 30, 15 + p, !on); }
+        }
+        fb.text(S, x + 2, 16, PART[i], !on);
+        if (bars > 0) {                                // longueur en mesures, petits chiffres
+            const std::string b = std::to_string(bars);
+            const int bw = (int)b.size() * 4 - 1;
+            for (int yy = 19; yy < 26; yy++)           // fond pour les chiffres
+                for (int xx = x + 28 - bw; xx <= x + 29; xx++) fb.px(xx, yy, on);
+            Fb tmp;
+            tmp.tiny(0, 0, b);
+            for (int yy = 0; yy < 12; yy++)
+                for (int xx = 0; xx < bw; xx++)
+                    if (tmp.b[(yy / 8) * W + xx] >> (yy % 8) & 1) fb.px(x + 29 - bw + xx, 16 + yy, !on);
+        }
+        const char *word = !active ? (pa[i] == 1 ? "off" : "abs.") : st >= 0 && st <= 8 ? WORD[st] : "?";
+        if (st != 2 || blink) fb.text(S, x + 16, 28, word, !on, 'c');
     }
     fb.rect(0, 44, W, 6, false);
     if (llen > 0) {
