@@ -1307,11 +1307,15 @@ bool apply_big_choice(pb_ctl *k)
     const std::string songs = songs_dir_of(g_dr_song_sel);
     if (big.empty() || songs.empty()) return true;           // pas de gros morceau : géré ailleurs
     const bool stale = big_stale(big, g_dr_kit_sel, songs);
-    const bool load = stale || big != g_drum_song;
+    /* Refait depuis qu'on l'a ouvert (préparer, nouvelles chansons) : le
+     * rouvrir et relire son index. */
+    static long opened_mtime = -1;
+    const bool rebuilt = big == g_drum_song && mtime(big) != opened_mtime;
+    const bool load = stale || rebuilt || big != g_drum_song;
     if (load && transport_rolling()) return false;          // Hydrogen arrête tout en ouvrant : au Stop
     if (stale && !build_big(big, g_dr_kit_sel, songs)) return true;
-    if (load) say("DLS Drum : %s", open_drum_song(big, 0).c_str());
-    if (g_index_for != big || stale) load_index(big);
+    if (load) { say("DLS Drum : %s", open_drum_song(big, 0).c_str()); opened_mtime = mtime(big); }
+    if (g_index_for != big || stale || rebuilt) load_index(big);
     auto it = g_index.find(song_rel(g_dr_song_sel));
     if (it == g_index.end()) {
         /* Chanson rangée ailleurs depuis (scripts/ranger.py) : .alias.txt du
