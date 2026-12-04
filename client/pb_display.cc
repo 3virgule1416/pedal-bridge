@@ -184,6 +184,23 @@ struct Fb {
     {
         text(f, x, y, utf8(s), on, align);
     }
+    /* Petits chiffres 3 x 5 (et « / ») pour les places « 14/15 » : 4 points par
+     * signe. y : haut d'une ligne de 12 (centrés). Rend la largeur. */
+    int tiny(int x, int y, const std::string &s, char align = 'l')
+    {
+        static const uint16_t D[11] = {0x7B6F, 0x2C97, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7292, 0x7BEF, 0x7BCF, 0x12A4};
+        const int w = (int)s.size() * 4 - 1;
+        if (align == 'r') x -= w;
+        for (char c : s) {
+            const int i = c == '/' ? 10 : c >= '0' && c <= '9' ? c - '0' : -1;
+            if (i >= 0)
+                for (int r = 0; r < 5; r++)
+                    for (int col = 0; col < 3; col++)
+                        if (D[i] >> (14 - r * 3 - col) & 1) px(x + col, y + 4 + r);
+            x += 4;
+        }
+        return w;
+    }
 };
 
 /* Défilement d'un texte trop large : début 2 s, glisse à 20 points/s, fin 2 s,
@@ -392,8 +409,12 @@ void screen_pedal(Fb &fb)
     fb.hline(13);
     if (!ok || str(p, "preset").empty()) { fb.text(S, W / 2, 30, "PiPedal...", true, 'c'); return; }
     big(fb, 2, 0, W, 22, str(p, "preset"), true);
-    if (num(p, "pn") > 0)
-        fb.text(S, W / 2, 52, "preset " + std::to_string(num(p, "pi")) + " / " + std::to_string(num(p, "pn")), true, 'c');
+    if (num(p, "pn") > 0) {
+        const std::string pos = std::to_string(num(p, "pi")) + "/" + std::to_string(num(p, "pn"));
+        const int tw = 6 * S.w + 3 + (int)pos.size() * 4 - 1, x = (W - tw) / 2;
+        fb.text(S, x, 52, "preset");
+        fb.tiny(x + 6 * S.w + 3, 52, pos);
+    }
 }
 
 void beat_boxes(Fb &fb, int bpb, int beat)
@@ -426,14 +447,47 @@ void screen_drum(Fb &fb, const KV &k, int page)
     const std::string next = str(k, "next");
     if (page == 3) {                                   // PARTS : valeur choisie, sa place sur combien
         const int n = num(k, "pn"), at = num(k, "pat");
-        const std::string pos = n > 0 ? std::to_string(at) + " / " + std::to_string(n) : "";
-        line(fb, S, 14, 0, W - S.w * (int)pos.size() - 6, 52, str(k, "pval"));
-        fb.text(S, W, 52, pos, true, 'r');
+        const std::string pos = n > 0 ? std::to_string(at) + "/" + std::to_string(n) : "";
+        const int pw = fb.tiny(W, 52, pos, 'r');
+        line(fb, S, 14, 0, W - pw - 4, 52, str(k, "pval"));
         return;
     }
     if (!next.empty()) line(fb, S, 13, 0, W - 46, 52, "> " + upper(next));
     else fb.text(S, 0, 52, std::to_string(num(k, "bpm")) + " BPM " + std::to_string(num(k, "bpb", 4)) + "/4");
     beat_boxes(fb, num(k, "bpb", 4), num(k, "beat"));
+}
+
+/* BROWSE : Style, Type, Beat avec leur place (comme PARTS), le kit ; en bas, la démo. */
+void screen_browse(Fb &fb, const KV &k)
+{
+    fb.text(S, 0, 0, "BROWSE");
+    const std::u32string kit = utf8(str(k, "kit"));
+    if (S.width(kit) <= W - 42) fb.text(S, W, 0, kit, true, 'r');
+    else line(fb, S, 40, 42, W, 0, str(k, "kit"));
+    fb.hline(13);
+    const std::string song = str(k, "song");
+    if (song.empty()) { fb.text(S, W / 2, 30, "DLS Drum absent", true, 'c'); return; }
+    int p[6] = {0, 0, 0, 0, 0, 0};
+    std::sscanf(str(k, "bpos").c_str(), "%d,%d,%d,%d,%d,%d", &p[0], &p[1], &p[2], &p[3], &p[4], &p[5]);
+    static const char *LABEL[3] = {"Style", "Type", "Beat"};
+    for (int i = 0; i < 3; i++) {
+        const int y = 15 + i * 12;
+        fb.text(S, 0, y, LABEL[i]);
+        const std::string pos = p[2 * i + 1] > 0 ? std::to_string(p[2 * i]) + "/" + std::to_string(p[2 * i + 1]) : "";
+        const int pw = fb.tiny(W, y, pos, 'r');
+        line(fb, S, 41 + i, 32, W - pw - 3, y, rel_part(song, i));
+    }
+    fb.hline(51);
+    /* Sans boucles : la démo ; avec : la partie en cours, sous les boucles. */
+    const bool loops = num(k, "loops");
+    std::string part = str(k, "part");
+    if (part.empty()) part = "-";
+    else if (!str(k, "var").empty() && str(k, "var") != "-") part += " " + str(k, "var");
+    const std::string right = loops ? "boucles" : num(k, "metro") ? "métro" : "";
+    const int rw = S.width(utf8(right));
+    if (num(k, "play")) line(fb, S, 44, 0, W - rw - 4, 53, (loops ? "" : "démo : ") + part);
+    else line(fb, S, 44, 0, W - rw - 4, 53, loops ? "Play : " + part : "Play : démo");
+    if (!right.empty()) fb.text(S, W, 53, right, true, 'r');
 }
 
 void screen_loop(Fb &fb, const KV &k)
@@ -443,7 +497,8 @@ void screen_loop(Fb &fb, const KV &k)
     const int llen = num(k, "llen"), lpos = num(k, "lpos"), bpb = std::max(1, num(k, "bpb", 4));
     if (llen > 0 && num(k, "play")) {
         const int bars = std::max(1, llen / bpb), bar = std::min(bars, (int)(lpos / 1000.0 * llen) / bpb + 1);
-        fb.text(S, W, 0, "mes. " + std::to_string(bar) + "/" + std::to_string(bars), true, 'r');
+        const int pw = fb.tiny(W, 0, std::to_string(bar) + "/" + std::to_string(bars), 'r');
+        fb.text(S, W - pw - 3, 0, "mes.", true, 'r');
     }
     fb.hline(13);
     const int sel = num(k, "sel", 1);
@@ -487,7 +542,7 @@ void screen_loop(Fb &fb, const KV &k)
 void screen_saves(Fb &fb, const KV &k)
 {
     fb.text(S, 0, 0, "SAVES");
-    if (num(k, "mn") > 0) fb.text(S, W, 0, std::to_string(num(k, "mi")) + " / " + std::to_string(num(k, "mn")), true, 'r');
+    if (num(k, "mn") > 0) fb.tiny(W, 0, std::to_string(num(k, "mi")) + "/" + std::to_string(num(k, "mn")), 'r');
     fb.hline(13);
     if (!num(k, "drum")) {
         fb.text(S, W / 2, 26, "DLS Drum absent", true, 'c');
@@ -524,7 +579,8 @@ void render(Fb &fb)
     const bool bridge = read_kv("/dev/shm/pb-ecran", k, &age) && age < 1.5;
     const int page = bridge ? num(k, "page", 0) : 0;
     switch (page) {
-    case 1: case 2: case 3: screen_drum(fb, k, page); break;
+    case 1: case 3: screen_drum(fb, k, page); break;
+    case 2: screen_browse(fb, k); break;
     case 4: screen_loop(fb, k); break;
     case 5: screen_start(fb); break;
     case 6: screen_saves(fb, k); break;

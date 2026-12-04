@@ -778,6 +778,8 @@ bool g_stop_real = false;                          // ce Stop arrête une lectur
 extern int g_cap_page, g_psel;
 std::string parts_play();
 const std::vector<int> &phrase_of(int part);
+void seq_select(int abs);
+void seq_cycle(const std::vector<int> &ph);
 void intro_fix();
 void demo_rewind();
 
@@ -1393,8 +1395,43 @@ bool apply_big_choice(pb_ctl *k)
                 if (q != ps->second.end() && !q->second.empty()) { g_dr_song_groove = q->second.front().front(); break; }
             }
     }
+    /* Des boucles : la nouvelle batterie reprend la même partie (même nom), sa
+     * boucle continue sans repartir ; à l'arrêt, Play reprend comme avant. */
+    const bool keep_part = loops_exist() && !g_mor_loading && g_seq.active && !g_song.parts.empty();
+    const int from = transport_rolling() ? g_seq.loop_part : g_seq.part;
+    const std::string keep_name = keep_part && from >= 0 && from < (int)g_song.parts.size() ? g_song.parts[from] : "";
+    const int keep_loop = part_loop(g_lp_part);
+    const bool keep_plain = g_start_plain;
     seq_setup(PB_LOAD_RLX(&k->drum_part), g_dr_song_preset_var ? PB_LOAD_RLX(&k->drum_var) : UINT32_MAX);
     g_dr_song_preset_var = false;
+    if (!keep_name.empty() && g_seq.active) {
+        int j = -1;
+        for (int i = 0; i < (int)g_song.parts.size() && j < 0; i++)
+            if (g_song.parts[i] == keep_name && g_seq.var[i] >= 0) j = i;
+        if (j >= 0) {
+            g_seq.part = j;
+            if (g_seq.switch_at >= 0) {                // en jouant : à la mesure suivante (seq_setup)
+                g_seq.next_part = j;
+                g_seq.next_loop = phrase_of(j);
+            } else {                                   // à l'arrêt : tout de suite
+                g_seq.loop_part = j;
+                g_seq.loop = phrase_of(j);
+                g_seq.loop_pos = 0;
+                seq_select(g_seq.loop.empty() ? -1 : g_seq.loop[0]);
+                g_pattern = g_seq.cur_abs;
+                seq_cycle(g_seq.loop);
+            }
+        }
+        /* La partie dont la boucle joue, comptée dans la nouvelle chanson : même
+         * boucle -> rien à relancer ; sinon elle s'arrêtera bien au changement. */
+        if (g_lp_part >= 0 && keep_loop >= 0) {
+            if (j >= 0 && part_loop(j) == keep_loop) g_lp_part = j;
+            else
+                for (int i = 0; i < (int)g_song.parts.size(); i++)
+                    if (part_loop(i) == keep_loop) { g_lp_part = i; break; }
+        }
+        g_start_plain = keep_plain;                    // Stop = pause : Play reprend la partie, sans intro
+    }
     if (g_seq.active) {
         say("DLS Drum : %s (patterns %d à %d) ; %s %c", song_rel(g_dr_song_sel).c_str(), g_off + 1, g_off + g_cnt,
             g_song.parts[g_seq.part].c_str(), 'A' + std::min(g_seq.var[g_seq.part], 25));
@@ -2364,6 +2401,9 @@ void demo_boundary()
  * mesure suivante ; sinon on continue depuis la partie en cours. */
 void demo_start(bool restart)
 {
+    /* Avec des boucles : pas de démo. BROWSE sert à essayer d'autres batteries
+     * sous les boucles : la partie en cours continue, avec sa boucle. */
+    if (loops_exist()) { g_demo.on = false; return; }
     g_demo.P = demo_list(g_demo.R);
     g_demo.on = !g_demo.P.empty();
     if (!g_demo.on) return;
@@ -2719,9 +2759,16 @@ std::string drum_button(pb_ctl *k, int b)
         case PB_DBTN_PLAYSTOP:                         // page PARTS du Captain : la sélection, batterie seule
         if (!transport_rolling() && g_cap_page == 2) demo_start(true);   // BROWSE : démo depuis l'intro
         r = transport_rolling() ? stop_all() : g_cap_page == 3 && g_psel >= 0 ? parts_play() : play_from_start(); break;
-        case PB_DBTN_PREV:                             // Var ◀ s'arrête à A (None : liste Variation, page Parts)
-        r = g_seq.active ? seq_change(g_seq.part, std::max(g_seq.var[g_seq.part] - 1, 0), false) : step_groove(-1); break;
-        case PB_DBTN_NEXT:     r = g_seq.active ? seq_change(g_seq.part, g_seq.var[g_seq.part] + 1, false) : step_groove(+1); break;
+        case PB_DBTN_PREV:                             // Var ◀ ▶ : en rond, A … dernière (None : page PARTS)
+        case PB_DBTN_NEXT: {
+            if (!g_seq.active) { r = step_groove(b == PB_DBTN_NEXT ? +1 : -1); break; }
+            const auto vs = g_song.vars.find(g_song.parts[g_seq.part]);
+            const int n = vs == g_song.vars.end() ? 0 : (int)vs->second.size();
+            if (n < 1) { r = "pas de variation"; break; }
+            const int v = g_seq.var[g_seq.part] + (b == PB_DBTN_NEXT ? 1 : -1);
+            r = seq_change(g_seq.part, v < 0 ? n - 1 : v >= n ? 0 : v, false);
+            break;
+        }
         case PB_DBTN_TAP:      r = tap_tempo(); break;
         case PB_DBTN_FILL:     r = seq_fill(); break;
         case PB_DBTN_PART_PREV:
@@ -4371,8 +4418,9 @@ void cap_key(pb_ctl *k, int page, int key, bool down)
 
         case 9: r = set_metronome(g_h2_metro != 1); break;
 
-        case 7: r = demo_jump(-1); break;              // Part ◀ (démo : toute la chanson)
-        case 8: r = demo_jump(+1); break;              // Part ▶
+        case 7: case 8:                                // Part ◀ ▶ (démo : toute la chanson ; avec des
+            r = drum_button(k, key == 7 ? PB_DBTN_PART_PREV : PB_DBTN_PART_NEXT);   // boucles : comme B)
+            break;
         }
         say("Captain BROWSE : %s", r.c_str());
         g_refresh_now = true;
@@ -4609,6 +4657,42 @@ void ecran_write(pb_ctl *k)
         g_seq.next_part >= 0 && g_seq.next_part < (int)g_song.parts.size())
         kv("next", g_song.parts[g_seq.next_part]);
     kn("psel", g_psel);
+    if (g_cap_page == 2) {                             // BROWSE : place du style, du type, du beat (comme browse())
+        static std::string for_rel;
+        static bool for_keep = false;
+        static size_t for_n = 0;
+        static int pos[6] = {0, 0, 0, 0, 0, 0};
+        const bool keep = loops_exist();
+        if (g_song_rel != for_rel || keep != for_keep || g_index.size() != for_n) {
+            for_rel = g_song_rel;
+            for_keep = keep;
+            for_n = g_index.size();
+            std::fill(pos, pos + 6, 0);
+            const auto three_of = [](const std::string &rel) {
+                const auto ix = g_index.find(rel);
+                return ix != g_index.end() && std::fabs(size_beats(ix->second.first) - 3.0) < 0.01;
+            };
+            const bool three_cur = three_of(for_rel);
+            std::vector<std::string> styles, types, beats;
+            for (const auto &e : g_index) {
+                const std::string &r = e.first;
+                if (keep && r != for_rel && three_of(r) != three_cur) continue;
+                const std::string st = path_part(r, 0), ty = path_part(r, 1);
+                if (styles.empty() || styles.back() != st) styles.push_back(st);
+                if (st == path_part(for_rel, 0) && (types.empty() || types.back() != ty)) types.push_back(ty);
+                if (ty == path_part(for_rel, 1)) beats.push_back(r);
+            }
+            const auto at = [](const std::vector<std::string> &v, const std::string &x) {
+                const auto it = std::find(v.begin(), v.end(), x);
+                return it == v.end() ? 0 : (int)(it - v.begin()) + 1;
+            };
+            pos[0] = at(styles, path_part(for_rel, 0)); pos[1] = (int)styles.size();
+            pos[2] = at(types, path_part(for_rel, 1));  pos[3] = (int)types.size();
+            pos[4] = at(beats, for_rel);                pos[5] = (int)beats.size();
+        }
+        kv("bpos", std::to_string(pos[0]) + "," + std::to_string(pos[1]) + "," + std::to_string(pos[2]) + "," +
+                       std::to_string(pos[3]) + "," + std::to_string(pos[4]) + "," + std::to_string(pos[5]));
+    }
     {                                                  // PARTS : valeur de la sélection, sa place, combien
         std::string pv;
         int at = 0, n = 0;
@@ -4657,6 +4741,7 @@ void ecran_write(pb_ctl *k)
     kn("metro", g_h2_metro == 1);
     kn("drumoff", g_drum_off);
     kn("loopsoff", g_loops_off);
+    kn("loops", loops_exist());
     /* Boucles 1 à 4 : état, longueur en mesures. */
     for (int i = 0; i < 4; i++) {
         const bool ok = g_sl_ok && i < (int)g_loops.size();
