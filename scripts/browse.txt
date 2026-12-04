@@ -26,3 +26,4 @@ Rock/Half-time
 Rock/Shuffle and 12-8
 Rock/Straight
 Surf/Surf
+Misc/Metronome

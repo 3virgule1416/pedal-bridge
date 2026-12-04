@@ -207,7 +207,7 @@ Needs the pedal_bridge client and Hydrogen running on the Raspberry Pi (scripts/
                      [ rdfs:label "Surf" ; rdf:value 15 ] ;
       pg:group <http://pedal-bridge.local/plugins/drum#browse_g> ] ,
     [ a lv2:ControlPort, lv2:OutputPort ; lv2:index 16 ; lv2:symbol "type_affiche" ; lv2:name "Type" ;
-      lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 28 ; lv2:portProperty lv2:integer, lv2:enumeration ;
+      lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 29 ; lv2:portProperty lv2:integer, lv2:enumeration ;
       lv2:scalePoint [ rdfs:label "-" ; rdf:value 0 ] ,
                      [ rdfs:label "Ballad" ; rdf:value 1 ] ,
                      [ rdfs:label "Waltz" ; rdf:value 2 ] ,
@@ -236,7 +236,8 @@ Needs the pedal_bridge client and Hydrogen running on the Raspberry Pi (scripts/
                      [ rdfs:label "Half-time" ; rdf:value 25 ] ,
                      [ rdfs:label "Shuffle and 12-8" ; rdf:value 26 ] ,
                      [ rdfs:label "Straight" ; rdf:value 27 ] ,
-                     [ rdfs:label "Surf" ; rdf:value 28 ] ;
+                     [ rdfs:label "Surf" ; rdf:value 28 ] ,
+                     [ rdfs:label "Metronome" ; rdf:value 29 ] ;
       pg:group <http://pedal-bridge.local/plugins/drum#browse_g> ] ,
     [ a lv2:ControlPort, lv2:InputPort ; lv2:index 17 ; lv2:symbol "part" ; lv2:name "Part" ;
       lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 3 ; lv2:portProperty lv2:integer, lv2:enumeration ;
@@ -1001,7 +1002,7 @@ Needs the pedal_bridge client and Hydrogen running on the Raspberry Pi (scripts/
                      [ rdfs:label "Surf" ; rdf:value 15 ] ;
       pg:group <http://pedal-bridge.local/plugins/drum#browse_g> ] ,
     [ a lv2:ControlPort, lv2:OutputPort ; lv2:index 18 ; lv2:symbol "type_affiche" ; lv2:name "Type" ;
-      lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 28 ; lv2:portProperty lv2:integer, lv2:enumeration ;
+      lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 29 ; lv2:portProperty lv2:integer, lv2:enumeration ;
       lv2:scalePoint [ rdfs:label "-" ; rdf:value 0 ] ,
                      [ rdfs:label "Ballad" ; rdf:value 1 ] ,
                      [ rdfs:label "Waltz" ; rdf:value 2 ] ,
@@ -1030,7 +1031,8 @@ Needs the pedal_bridge client and Hydrogen running on the Raspberry Pi (scripts/
                      [ rdfs:label "Half-time" ; rdf:value 25 ] ,
                      [ rdfs:label "Shuffle and 12-8" ; rdf:value 26 ] ,
                      [ rdfs:label "Straight" ; rdf:value 27 ] ,
-                     [ rdfs:label "Surf" ; rdf:value 28 ] ;
+                     [ rdfs:label "Surf" ; rdf:value 28 ] ,
+                     [ rdfs:label "Metronome" ; rdf:value 29 ] ;
       pg:group <http://pedal-bridge.local/plugins/drum#browse_g> ] ,
     [ a lv2:ControlPort, lv2:InputPort ; lv2:index 19 ; lv2:symbol "part" ; lv2:name "Part" ;
       lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 3 ; lv2:portProperty lv2:integer, lv2:enumeration ;
