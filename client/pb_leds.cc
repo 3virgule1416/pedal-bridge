@@ -296,6 +296,34 @@ int g_selected = -1;
 long long g_preset = -1;                           // preset choisi (pour l'éclair)
 bool g_dirty = true;
 
+/* Écran OLED (pb_display) : preset et snapshot, dans /dev/shm/pb-ecran-pedal. */
+std::string g_pb_name;                             // nom du pedalboard chargé
+std::vector<std::string> g_snap_names;             // noms des snapshots ("" : vide)
+std::vector<std::pair<long long, std::string>> g_presets;   // presets de la banque (id, nom)
+
+void ecran_pedal_write()
+{
+    std::string name = g_pb_name;
+    int idx = 0;
+    for (size_t i = 0; i < g_presets.size(); i++)
+        if (g_presets[i].first == g_preset) { idx = (int)i + 1; name = g_presets[i].second; }
+    std::string snap;
+    if (g_selected >= 0 && g_selected < (int)g_snap_names.size()) {
+        snap = g_snap_names[g_selected];
+        if (snap.empty()) snap = "Snap " + std::to_string(g_selected + 1);
+    }
+    const std::string s = "preset=" + name + "\npi=" + std::to_string(idx) + "\npn=" +
+                          std::to_string(g_presets.size()) + "\nsnap=" + snap + "\n";
+    static std::string last;
+    if (s == last) return;
+    last = s;
+    if (FILE *f = std::fopen("/dev/shm/pb-ecran-pedal.tmp", "w")) {
+        std::fwrite(s.data(), 1, s.size(), f);
+        std::fclose(f);
+        std::rename("/dev/shm/pb-ecran-pedal.tmp", "/dev/shm/pb-ecran-pedal");
+    }
+}
+
 void load_pedalboard(const J &pb)
 {
     g_lit.clear();
@@ -317,10 +345,15 @@ void load_pedalboard(const J &pb)
                 }
         }
     g_snaps.clear();
+    g_snap_names.clear();
     if (const J *sn = pb.get("snapshots"))
-        for (const J &s : sn->a)
+        for (const J &s : sn->a) {
             g_snaps.push_back(s.t == J::OBJ ? std::make_unique<RGB>(color_of(s.str("color"), {255, 255, 255})) : nullptr);
+            g_snap_names.push_back(s.t == J::OBJ ? s.str("name") : std::string());
+        }
     g_selected = (int)pb.num("selectedSnapshot", -1);
+    g_pb_name = pb.str("name");
+    ecran_pedal_write();
     g_dirty = true;
     say("pb_leds : preset « %s », %zu touche(s) liée(s), %zu snapshot(s)", pb.str("name").c_str(), g_lit.size(),
         g_snaps.size());
@@ -375,13 +408,17 @@ bool handle(const std::string &raw, bool may_paint)
         for (const Lit &l : g_lit)
             if (l.id == k.first && l.symbol == k.second && g_values[k] != v) { g_values[k] = v; g_dirty = true; }
     } else if (name == "onSelectedSnapshotChanged") {
-        if (body->t == J::NUM) { g_selected = (int)body->n; g_dirty = true; }
+        if (body->t == J::NUM) { g_selected = (int)body->n; g_dirty = true; ecran_pedal_write(); }
     } else if (name == "getPresets" || name == "onPresetsChanged") {
         const J *pr = name == "getPresets" ? body : body->get("presets");
         if (pr) {
             const long long sel = (long long)pr->num("selectedInstanceId", -1);
             if (g_preset >= 0 && sel != g_preset && may_paint) flash();
             g_preset = sel;
+            g_presets.clear();
+            if (const J *list = pr->get("presets"))
+                for (const J &e : list->a) g_presets.push_back({(long long)e.num("instanceId", -1), e.str("name")});
+            ecran_pedal_write();
         }
     }
     return true;

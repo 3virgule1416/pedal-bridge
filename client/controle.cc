@@ -4575,9 +4575,146 @@ void midi_event(const MidiEv &e)
     say("MIDI %s : canal %d CC %d = %d", src, e.ch, e.cc, e.value);
 }
 
+/* --- Écran OLED (pb_display, docs/controle.md §11) : ce qu'il affiche, dans
+ * /dev/shm/pb-ecran (clé=valeur, une par ligne). Réécrit au changement, et au
+ * moins toutes les 0,5 s : pb_display voit ainsi que le pont tourne. */
+void ecran_write(pb_ctl *k)
+{
+    static std::string last;
+    static double last_t = 0;
+    std::string s;
+    auto kv = [&](const char *key, const std::string &v) { s += key; s += '='; s += v; s += '\n'; };
+    auto kn = [&](const char *key, long long v) { kv(key, std::to_string(v)); };
+    kn("page", g_cap_page);
+    kv("song", g_song_rel);
+    kv("kit", g_dr_kit_sel.empty() ? std::string() : kit_name(g_dr_kit_sel));
+    const bool rolling = transport_rolling();
+    kn("play", rolling);
+    /* Partie : celle qui joue (à l'arrêt : celle qui partira). */
+    std::string part;
+    int pi = rolling ? g_seq.loop_part : g_seq.part;
+    if (g_seq.active && g_seq.in_once)
+        part = g_seq.once_kind == 1 ? "Intro" : g_seq.once_kind == 7 ? "Outro" : "Fill";
+    else if (pi >= 0 && pi < (int)g_song.parts.size()) part = g_song.parts[pi];
+    else pi = -1;
+    kv("part", part);
+    std::string var;
+    if (pi >= 0) {
+        const auto it = g_seq.var.find(pi);
+        const int v = it == g_seq.var.end() ? 0 : it->second;
+        var = v < 0 ? "-" : std::string(1, (char)('A' + v % 26));
+    }
+    kv("var", var);
+    if (rolling && g_seq.switch_at >= 0 && g_seq.next_part != g_seq.loop_part &&
+        g_seq.next_part >= 0 && g_seq.next_part < (int)g_song.parts.size())
+        kv("next", g_song.parts[g_seq.next_part]);
+    kn("psel", g_psel);
+    {                                                  // PARTS : valeur de la sélection, sa place, combien
+        std::string pv;
+        int at = 0, n = 0;
+        if (g_cap_page == 3 && g_seq.active) {
+            if (g_psel == 0) {
+                n = 2 + (int)g_song.intro.size();      // Off, Metronome, A…
+                at = std::min(std::max(g_intro_choice, 1), n);
+                pv = at == 1 ? "Off" : at == 2 ? "Metronome" : "Intro " + var_name(at - 3);
+            } else if (g_psel == 7) {
+                n = outro_count();
+                at = n > 0 ? std::min(std::max(g_outro_choice, 1), n) : 0;
+                pv = n > 0 ? "Outro " + var_name(at - 1) : "aucune fin";
+            } else if (g_psel >= 1 && g_psel <= 4) {
+                const int idx = part_idx(g_psel);
+                if (idx < 0) pv = "absente";
+                else {
+                    const auto vs = g_song.vars.find(g_song.parts[idx]);
+                    n = 1 + (vs == g_song.vars.end() ? 0 : (int)vs->second.size());   // None, A…
+                    const auto it = g_seq.var.find(idx);
+                    const int v = it == g_seq.var.end() ? 0 : it->second;
+                    at = v + 2;
+                    pv = v < 0 ? "None" : "Var. " + var_name(v);
+                }
+            }
+        }
+        kv("pval", pv);
+        kn("pat", at);
+        kn("pn", n);
+    }
+    double now_b = 0, bpb = 0, beat_s = 0;
+    const bool bbt = rolling && transport_beats(now_b, bpb, beat_s);
+    double bpm = bbt ? 60.0 / beat_s : g_last_tempo_c * 0.01;
+    if (bpm < 1 && k) bpm = PB_LOAD_RLX(&k->bpm) * 0.01;   // pas encore réglé par le pont : le transport
+    if (bpm < 1) {                                     // sinon pb_timebase (attente 1 s au plus : rarement)
+        static double asked = -100, tempo = 0;
+        if (now_s() - asked >= 10.0) { asked = now_s(); tempo = get_tempo(); }
+        bpm = tempo;
+    }
+    if (!bbt) {
+        bpb = g_beats_cur > 0 ? g_beats_cur : 4;
+        beat_s = bpm > 0 ? 60.0 / bpm : 0.5;
+    }
+    kn("bpm", std::lround(bpm));
+    kn("bpb", std::lround(bpb));
+    kn("beat", bbt ? (long long)std::fmod(std::floor(now_b + 1e-9), bpb) + 1 : 0);
+    kn("metro", g_h2_metro == 1);
+    kn("drumoff", g_drum_off);
+    kn("loopsoff", g_loops_off);
+    /* Boucles 1 à 4 : état, longueur en mesures. */
+    for (int i = 0; i < 4; i++) {
+        const bool ok = g_sl_ok && i < (int)g_loops.size();
+        const int st = !ok ? (int)PB_LS_OFFLINE : act_pending(i) ? (int)PB_LS_WAIT : (int)map_state(g_loops[i]);
+        const long long bars = ok && g_loops[i].len > 0 && beat_s > 0 && bpb > 0
+                                   ? std::llround(g_loops[i].len / beat_s / bpb) : 0;
+        char key[4] = {'l', (char)('1' + i), 0, 0};
+        kv(key, std::to_string(st) + "," + std::to_string(bars));
+    }
+    kn("sel", g_sel + 1);
+    /* Où en est la boucle choisie (comme le bouton qui bat le tempo, cap_tick). */
+    long long pos = 0, len = 0;
+    if (bbt && g_sel >= 0 && g_sel < (int)g_loops.size()) {
+        double lb = 0, off = 0;
+        const bool mine = g_lp_part >= 0 && part_loop(g_lp_part) == g_sel;
+        if (g_loops[g_sel].len > 0 && mine) {
+            lb = std::round(g_loops[g_sel].len / beat_s);
+            off = g_sel < 8 && g_loop_base[g_sel] >= 0 ? g_loop_base[g_sel] : g_part_start;
+        } else if (g_loops[g_sel].len > 0 && g_sel_phase_ok) { lb = g_sel_loop_beats; off = g_sel_phase_b; }
+        if (lb >= 1) {
+            double p = std::fmod(now_b - off, lb);
+            if (p < 0) p += lb;
+            pos = (long long)(p / lb * 1000);
+            len = std::llround(lb);
+        }
+    }
+    kn("lpos", pos);                                   // millièmes du tour
+    kn("llen", len);                                   // tour, en temps (0 : pas de boucle qui tourne)
+    /* SAVES */
+    const bool has = g_mor_idx >= 0 && g_mor_idx < (int)g_mor_list.size();
+    kn("mi", has ? g_mor_idx + 1 : 0);
+    kn("mn", (long long)g_mor_list.size());
+    {
+        static std::string dir, nom;                   // info.txt relu seulement au changement de morceau
+        const std::string d = has ? g_mor_list[g_mor_idx] : std::string();
+        if (d != dir) { dir = d; nom = d.empty() ? std::string() : mor_info(d)["nom"]; }
+        kv("mnom", nom);
+    }
+    kv("msong", g_mor_song);
+    kn("mcharge", has && g_mor_list[g_mor_idx] == g_mor_loaded);
+    kn("mdirty", g_mor_dirty);
+    kn("warn", now_s() < g_warn_until);
+    kn("drum", k && PB_LOAD_RLX(&k->drum_owner) != 0);
+    if (s == last && now_s() - last_t < 0.5) return;
+    last = s;
+    last_t = now_s();
+    const char *tmp = "/dev/shm/pb-ecran.tmp";
+    if (FILE *f = std::fopen(tmp, "w")) {
+        std::fwrite(s.data(), 1, s.size(), f);
+        std::fclose(f);
+        std::rename(tmp, "/dev/shm/pb-ecran");
+    }
+}
+
 void thread_main()
 {
     double next_poll = 0;
+    double next_ecran = 0;
     read_h2_current_song();
     {
         std::string err;
@@ -4619,6 +4756,10 @@ void thread_main()
             }
         }
         looper_poll();
+        if (now_s() >= next_ecran) {                   // écran OLED : 20 fois par seconde
+            next_ecran = now_s() + 0.05;
+            ecran_write(g_ctl.load(std::memory_order_acquire));
+        }
         /* Surveiller les boucles : un enregistrement neuf est à normaliser. */
         if (now_s() >= next_poll || g_refresh_now) {
             g_refresh_now = false;
