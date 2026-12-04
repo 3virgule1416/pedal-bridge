@@ -146,6 +146,33 @@ def structure(pats):
     return out
 
 
+def song_bar(sizes):
+    """Mesure de la chanson en ticks (192 : 4/4, 144 : 3/4), d'après ses patterns."""
+    four = sum(1 for s in sizes if s % 192 == 0)
+    three = sum(1 for s in sizes if s % 144 == 0 and s % 192 != 0)
+    return 144 if three > four else 192
+
+
+def split_pattern(p, bar, k):
+    """Pattern de plusieurs mesures -> une copie par mesure (la dernière peut
+    être plus courte), notes recalées. Nom : « <nom> /k »."""
+    size = int(re.search(r"<size>(\d+)</size>", p).group(1))
+    notes = re.findall(r"<note>.*?</note>", p, re.S)
+    head = p[:p.find("<noteList>")]
+    out = []
+    for i, start in enumerate(range(0, size, bar)):
+        n = min(bar, size - start)
+        keep = []
+        for note in notes:
+            pos = int(re.search(r"<position>(\d+)</position>", note).group(1))
+            if start <= pos < start + n:
+                keep.append(re.sub(r"<position>\d+</position>", f"<position>{pos - start}</position>", note, count=1))
+        h = re.sub(r"<name>([^<]*)</name>", lambda m: f"<name>{m.group(1)} /{k}.{i + 1}</name>", head, count=1)
+        h = re.sub(r"<size>\d+</size>", f"<size>{n}</size>", h, count=1)
+        out.append(h + "<noteList>\n" + "".join(x + "\n" for x in keep) + "</noteList>\n</pattern>")
+    return out
+
+
 def main():
     if len(sys.argv) != 4:
         print(__doc__)
@@ -196,6 +223,27 @@ def main():
                     "".join(f"<note>\n<position>0</position>\n<velocity>1</velocity>\n<pan>0</pan>\n"
                             f"<instrument>{i}</instrument>\n</note>\n" for i in hit) +
                     "</noteList>\n</pattern>")
+    # Patterns de plusieurs mesures des parties : aussi coupés en morceaux d'une
+    # mesure (ajoutés à la fin : les numéros des autres ne bougent pas). Hydrogen
+    # finit toujours un pattern avant le suivant : avec les morceaux, le pont
+    # peut placer un fill ou un changement sur n'importe quelle mesure, et
+    # rejouer un groove de longueur « bizarre » pour qu'il tombe juste sous une
+    # boucle (A B C A…).
+    pieces, npieces = {}, 0
+    for rel, e in index.items():
+        bar = song_bar(e["sizes"])
+        for key, variations in e["parts"].items():
+            if not key.startswith("part:"):
+                continue
+            for v in variations:
+                for j in v:
+                    absj = e["first"] + j - 1
+                    if e["sizes"][j - 1] <= bar or absj in pieces:
+                        continue
+                    parts = split_pattern(all_pats[absj], bar, absj)
+                    pieces[absj] = list(range(len(all_pats), len(all_pats) + len(parts)))
+                    all_pats.extend(parts)
+                    npieces += len(parts)
     a, b = template.find("<patternList>"), template.find("</patternList>")
     s, e = template.find("<patternSequence>"), template.find("</patternSequence>")
     first = re.search(r"<name>([^<]*)</name>", all_pats[0]).group(1)
@@ -227,8 +275,12 @@ def main():
         for rel, e in index.items():
             for key, variations in e["parts"].items():
                 f.write(f"{rel}\t{key}\t{','.join('+'.join(map(str, v)) for v in variations)}\n")
+    # Morceaux d'une mesure : « pattern<TAB>morceau,morceau,… » (numéros d'Hydrogen, à partir de 0).
+    with open(out_path + ".pieces.txt", "w", encoding="utf-8", newline="\n") as f:
+        for absj, lst in sorted(pieces.items()):
+            f.write(f"{absj}\t{','.join(map(str, lst))}\n")
     os.replace(out_path + ".tmp", out_path)               # le morceau en dernier : l'index est prêt
-    print(f"{out_path} : {len(index)} chansons, {len(all_pats)} patterns, "
+    print(f"{out_path} : {len(index)} chansons, {len(all_pats)} patterns ({npieces} morceaux d'une mesure), "
           f"{os.path.getsize(out_path) / 1e6:.1f} Mo, {time.time() - t0:.1f} s")
     return 0
 

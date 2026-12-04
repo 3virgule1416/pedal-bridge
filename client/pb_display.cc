@@ -440,6 +440,16 @@ void screen_pedal(Fb &fb)
     }
 }
 
+/* Changement en attente : ligne du bas en négatif, « > CHORUS B : 2 mes. ». */
+void next_bar_line(Fb &fb, const KV &k)
+{
+    fb.rect(0, 51, W, 13, true);
+    const std::string s = "> " + upper(str(k, "next")) + " : " + std::to_string(num(k, "wait", 1)) + " mes.";
+    const std::u32string u = utf8(s);
+    const int over = S.width(u) - (W - 2);
+    fb.text(S, 1 - scroll_off(15, u, over), 52, u, false, 'l', 1, W - 1);
+}
+
 void beat_boxes(Fb &fb, int bpb, int beat)
 {
     bpb = std::max(1, std::min(bpb, 7));
@@ -475,8 +485,8 @@ void screen_drum(Fb &fb, const KV &k, int page)
         line(fb, S, 14, 0, W - pw - 4, 52, str(k, "pval"));
         return;
     }
-    if (!next.empty()) line(fb, S, 13, 0, W - 46, 52, "> " + upper(next));
-    else fb.text(S, 0, 52, std::to_string(num(k, "bpm")) + " BPM " + std::to_string(num(k, "bpb", 4)) + "/4");
+    if (!next.empty()) { next_bar_line(fb, k); return; }
+    fb.text(S, 0, 52, std::to_string(num(k, "bpm")) + " BPM " + std::to_string(num(k, "bpb", 4)) + "/4");
     beat_boxes(fb, num(k, "bpb", 4), num(k, "beat"));
 }
 
@@ -570,6 +580,7 @@ void screen_loop(Fb &fb, const KV &k)
             fb.px(x, 48, true);
         }
     }
+    if (!str(k, "next").empty()) { next_bar_line(fb, k); return; }
     fb.text(S, 0, 52, std::to_string(num(k, "bpm")) + " BPM");
     char key[3] = {'l', (char)('0' + sel), 0};
     std::string right;

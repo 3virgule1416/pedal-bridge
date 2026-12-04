@@ -777,7 +777,7 @@ bool g_song_ended = false;                         // la chanson a fini (End, ou
 bool g_stop_real = false;                          // ce Stop arrête une lecture (pas le Stop interne de Play)
 extern int g_cap_page, g_psel;
 std::string parts_play();
-const std::vector<int> &phrase_of(int part);
+std::vector<int> phrase_of(int part);
 void seq_select(int abs);
 void seq_cycle(const std::vector<int> &ph);
 void intro_fix();
@@ -1264,6 +1264,7 @@ bool build_big(const std::string &big, const std::string &kit, const std::string
  * chanson -> clé (part:Verse, fill:Verse, fill:*, intro, outro, transition)
  * -> numéros de groove dans la chanson (à partir de 1). */
 std::map<std::string, std::map<std::string, std::vector<std::vector<int>>>> g_parts;
+std::map<int, std::vector<int>> g_pieces;           // pattern de plusieurs mesures -> ses morceaux d'une mesure
 int g_silence_abs = -1;                              // pattern « Silence » (décompte du métronome)
 int g_final_abs = -1;                                // pattern « Final hit » (fin sans outro)
 int g_silence3_abs = -1;                             // « Silence 3/4 » (Break d'une chanson en 3/4)
@@ -1294,6 +1295,20 @@ void load_index(const std::string &big)
                 if (!ph.empty()) vars.push_back(ph);
             }
             g_parts[l.substr(0, a)][l.substr(a + 1, b - a - 1)] = vars;
+        }
+    }
+    g_pieces.clear();
+    {                                                  // grooves de longueur bizarre : leurs morceaux d'une mesure
+        std::ifstream pf(big + ".pieces.txt");
+        std::string l;
+        while (std::getline(pf, l)) {
+            const size_t a = l.find('\t');
+            if (a == std::string::npos) continue;
+            std::vector<int> v;
+            std::stringstream ss(l.substr(a + 1));
+            std::string n;
+            while (std::getline(ss, n, ',')) if (!n.empty()) v.push_back(std::atoi(n.c_str()));
+            g_pieces[std::atoi(l.c_str())] = v;
         }
     }
     std::ifstream f(big + ".index.txt");
@@ -1398,7 +1413,12 @@ bool apply_big_choice(pb_ctl *k)
     /* Des boucles : la nouvelle batterie reprend la même partie (même nom), sa
      * boucle continue sans repartir ; à l'arrêt, Play reprend comme avant. */
     const bool keep_part = loops_exist() && !g_mor_loading && g_seq.active && !g_song.parts.empty();
-    const int from = transport_rolling() ? g_seq.loop_part : g_seq.part;
+    /* Partie visée : celle qui joue, ou celle qui vient si un changement est
+     * déjà demandé (B, Part ▶ : il reste demandé avec la nouvelle batterie). */
+    const bool rolling = transport_rolling();
+    const bool pending = rolling && !g_seq.next_loop.empty() && g_seq.next_part >= 0 &&
+                         g_seq.next_part < (int)g_song.parts.size();
+    const int from = pending ? g_seq.next_part : rolling ? g_seq.loop_part : g_seq.part;
     const std::string keep_name = keep_part && from >= 0 && from < (int)g_song.parts.size() ? g_song.parts[from] : "";
     const int keep_loop = part_loop(g_lp_part);
     const bool keep_plain = g_start_plain;
@@ -1408,6 +1428,7 @@ bool apply_big_choice(pb_ctl *k)
             const auto it = g_seq.var.find(i);
             keep_none[g_song.parts[i]] = it != g_seq.var.end() && it->second < 0;
         }
+    const Seq before = g_seq;                          // l'ancien beat continue jusqu'au début de la boucle
     seq_setup(PB_LOAD_RLX(&k->drum_part), g_dr_song_preset_var ? PB_LOAD_RLX(&k->drum_var) : UINT32_MAX);
     g_dr_song_preset_var = false;
     if (!keep_name.empty() && g_seq.active) {
@@ -1448,6 +1469,40 @@ bool apply_big_choice(pb_ctl *k)
             else
                 for (int i = 0; i < (int)g_song.parts.size(); i++)
                     if (part_loop(i) == keep_loop) { g_lp_part = i; break; }
+        }
+        /* En jouant, la boucle tourne : le nouveau beat part avec elle, au début
+         * de son prochain tour (son crash sur la mesure 1 de la boucle) ; d'ici
+         * là, l'ancien continue sa phrase. Plusieurs appuis : le dernier. */
+        double now_b, bpb, beat_s;
+        bool timed = false;
+        double at = -1;
+        if (g_seq.switch_at >= 0 && before.active && !before.next_loop.empty()) {
+            at = before.switch_at;                     // changement de partie déjà prévu : au même moment
+            timed = true;                              // (-1 : son fill joue déjà)
+        } else if (g_seq.switch_at >= 0 && before.active && keep_loop >= 0 && keep_loop < (int)g_loops.size() &&
+                   g_loops[keep_loop].len > 0 && transport_beats(now_b, bpb, beat_s)) {
+            const double lb = std::round(g_loops[keep_loop].len / beat_s);
+            const double base = keep_loop < 8 && g_loop_base[keep_loop] >= 0 ? g_loop_base[keep_loop] : g_part_start;
+            if (lb >= 1) {
+                at = base + std::ceil((now_b - base) / lb - 1e-9) * lb;
+                if ((at - now_b) * beat_s < 0.03) at += lb;
+                timed = true;
+            }
+        }
+        {
+            if (timed) {
+                g_seq.switch_at = at;
+                g_seq.loop = before.loop;
+                g_seq.loop_pos = before.loop_pos;
+                g_seq.cur_abs = before.cur_abs;
+                g_seq.item_start = before.item_start;
+                g_seq.item_len = before.item_len;
+                g_seq.once = before.once;
+                g_seq.once_k = before.once_k;
+                g_seq.in_once = before.in_once;
+                g_seq.once_kind = before.once_kind;
+                g_seq.resume_pos = before.resume_pos;
+            }
         }
         g_start_plain = keep_plain;                    // Stop = pause : Play reprend la partie, sans intro
     }
@@ -1695,16 +1750,70 @@ int part_from_ui(uint32_t ui)
     return 0;                                         // ex. « Groove » seulement
 }
 
-const std::vector<int> &phrase_of(int part)
+/* Sous une boucle, une phrase de longueur « bizarre » (3, 5, 6… mesures) est
+ * rejouée pour tomber juste avec elle (docs/controle.md §7.4) : plus courte que
+ * la boucle, complétée par son début (A B C A) ; plus longue, coupée au
+ * multiple de la boucle (6 -> 4). Ses patterns de plusieurs mesures passent
+ * par leurs morceaux d'une mesure (gros_morceau.py, .pieces.txt). */
+std::vector<int> fit_to_loop(const std::vector<int> &ph, int part)
 {
-    static const std::vector<int> none;
-    if (part < 0 || part >= (int)g_song.parts.size()) return none;
+    const int o = part_loop(part);
+    if (ph.empty() || o < 0 || o >= (int)g_loops.size() || g_loops[o].len <= 0) return ph;
+    double bpb = g_beats_cur > 0 ? g_beats_cur : 4, bpm = g_last_tempo_c > 0 ? g_last_tempo_c * 0.01 : 0;
+    double now_b, tb, beat_s;
+    if (transport_beats(now_b, tb, beat_s)) { bpm = 60.0 / beat_s; bpb = tb; }
+    if (bpm < 1) bpm = get_tempo();                    // pont relancé, rien encore réglé : pb_timebase
+    if (bpm < 1) return ph;
+    const long L = std::lround(g_loops[o].len * bpm / 60.0 / bpb);    // la boucle, en mesures
+    if (L < 1) return ph;
+    struct Unit { int abs; double bars; };
+    std::vector<Unit> units;
+    double n = 0;
+    for (int a : ph) {
+        const double bars = size_beats(a) / bpb;
+        const auto it = g_pieces.find(a);
+        if (bars > 1.01 && it != g_pieces.end())
+            for (int p : it->second) units.push_back({p, size_beats(p) / bpb});
+        else units.push_back({a, bars});
+        n += bars;
+    }
+    const long ni = std::lround(n);
+    if (std::fabs(n - ni) < 0.01 && ni > 0 && (ni % L == 0 || L % ni == 0)) return ph;   // tombe déjà juste
+    const double T = n > L ? std::floor(n / L) * L : (double)L;
+    std::vector<int> out;
+    double tot = 0;
+    size_t i = 0, skipped = 0;
+    while (tot < T - 0.01 && skipped <= units.size()) {
+        const Unit &u = units[i++ % units.size()];
+        if (tot + u.bars > T + 0.01) { skipped++; continue; }         // trop long pour la place qui reste
+        skipped = 0;
+        out.push_back(u.abs);
+        tot += u.bars;
+    }
+    if (out.empty() || std::fabs(tot - T) > 0.01) return ph;         // impossible : tel quel
+    return out;
+}
+
+std::vector<int> phrase_of(int part)
+{
+    if (part < 0 || part >= (int)g_song.parts.size()) return {};
     const auto &vs = g_song.vars[g_song.parts[part]];
-    if (vs.empty()) return none;
+    if (vs.empty()) return {};
     int v = g_seq.var[part];
-    if (v < 0) return none;                           // None : partie sautée
+    if (v < 0) return {};                             // None : partie sautée
     if (v >= (int)vs.size()) v = (int)vs.size() - 1;
-    return vs[v];
+    /* Patterns de plusieurs mesures : par leurs morceaux d'une mesure.
+     * Hydrogen finit toujours un pattern avant le suivant : sans eux, un fill
+     * ou un changement demandé au milieu d'un groove de 4 mesures attendrait
+     * la fin du groove (la boucle, elle, serait partie à l'heure). */
+    std::vector<int> ph;
+    for (int a : vs[v]) {
+        const auto it = g_pieces.find(a);
+        if (it != g_pieces.end() && size_beats(a) > (g_beats_cur > 0 ? g_beats_cur : 4) + 0.01)
+            ph.insert(ph.end(), it->second.begin(), it->second.end());
+        else ph.push_back(a);
+    }
+    return fit_to_loop(ph, part);
 }
 
 std::string var_name(int v) { return v < 0 ? "None" : v < 26 ? std::string(1, (char)('A' + v)) : std::to_string(v + 1); }
@@ -4672,9 +4781,20 @@ void ecran_write(pb_ctl *k)
         var = v < 0 ? "-" : std::string(1, (char)('A' + v % 26));
     }
     kv("var", var);
-    if (rolling && g_seq.switch_at >= 0 && g_seq.next_part != g_seq.loop_part &&
-        g_seq.next_part >= 0 && g_seq.next_part < (int)g_song.parts.size())
-        kv("next", g_song.parts[g_seq.next_part]);
+    /* Changement en attente (partie, ou batterie sous les boucles) : vers quoi,
+     * et dans combien de mesures il part (après le fill s'il y en a un). */
+    if (rolling && !g_seq.next_loop.empty() && g_seq.next_part >= 0 && g_seq.next_part < (int)g_song.parts.size()) {
+        double nb, bp, bs;
+        if (transport_beats(nb, bp, bs) && bp > 0) {
+            double start = g_seq.switch_at >= 0 ? g_seq.switch_at : g_seq.item_start + g_seq.item_len;
+            for (int a : g_seq.once) start += size_beats(a);
+            const long wait = std::max(1L, (long)std::ceil((start - nb) / bp - 1e-9));
+            const auto nv = g_seq.var.find(g_seq.next_part);
+            const int v = nv == g_seq.var.end() ? 0 : nv->second;
+            kv("next", g_song.parts[g_seq.next_part] + (v >= 0 ? " " + var_name(v) : std::string()));
+            kn("wait", wait);
+        }
+    }
     kn("psel", g_psel);
     if (g_cap_page == 2) {                             // BROWSE : place du style, du type, du beat (comme browse())
         static std::string for_rel;
