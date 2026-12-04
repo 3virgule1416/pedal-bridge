@@ -716,7 +716,7 @@ refrain).
   (CC BY-SA, Glen MacArthur), DeathMetal (CC-BY, Archman ; ancien format :
   `scripts/modele_kit.py`, `--gain 5`), plus GMRockKit d'Hydrogen.
 
-## 11. Écran OLED (à faire)
+## 11. Écran OLED (en cours)
 
 Waveshare 2,42 po, SSD1309, 128 × 64, en SPI.
 
@@ -730,9 +730,11 @@ Waveshare 2,42 po, SSD1309, 128 × 64, en SPI.
 | DC | données/commande | 22 / GPIO 25 |
 | RST | reset | 13 / GPIO 27 |
 
-- À activer : `dtparam=spi=on` dans `/boot/firmware/config.txt` puis
-  redémarrage (commande sudo, avec accord). `pedalboard` est déjà dans les
-  groupes `spi` et `gpio`.
+- **Branché et activé** (2026-12-03) : `dtparam=spi=on` dans
+  `/boot/firmware/config.txt` (ligne 8), `/dev/spidev0.0` ; DC et RST sur
+  `gpiochip` à 54 lignes (RP1), lignes 25 et 27. `pedalboard` est dans les
+  groupes `spi` et `gpio`. Test : `python3 tools/oled_test.py` (cadre, coins,
+  « DLS OK » ; `off` éteint l'écran), vu à l'endroit, sans réglage.
 - Programme `pb_display` (C, `spidev` + `libgpiod`) : il lit l'état du pont et
   affiche ce que PiPedal et le Captain ne peuvent pas : **noms du Style, du
   Type et du Beat**, partie et variation, tempo, mesure et temps, état des
