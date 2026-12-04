@@ -580,6 +580,8 @@ bool h2_listening()
 /* Métronome d'Hydrogen. Son OSC n'a qu'une bascule (TOGGLE_METRONOME, argument
  * ignoré) : on bascule seulement si l'état connu diffère. État inconnu : un
  * message d'une adresse nouvelle pour Hydrogen lui fait renvoyer tout son état. */
+extern int g_ui_metro;
+
 std::string set_metronome(bool on)
 {
     if (!h2_listening()) return "erreur : l'OSC d'Hydrogen ne répond pas (port " + std::to_string(g_cfg.h2_port) + ")";
@@ -591,6 +593,7 @@ std::string set_metronome(bool on)
     if (g_h2_metro == (on ? 1 : 0)) return on ? "ok métronome déjà allumé" : "ok métronome déjà éteint";
     h2_send("/Hydrogen/TOGGLE_METRONOME", nullptr, nullptr);
     g_h2_metro = on ? 1 : 0;
+    g_ui_metro = on ? 1 : 0;                           // l'interrupteur Metronome de PiPedal suit (gardé au redémarrage)
     return on ? "ok métronome allumé" : "ok métronome éteint";
 }
 
@@ -608,6 +611,7 @@ int g_ui_part = 0, g_ui_var = -1; // listes Part (1..4) et Variation (0 None, 1.
 int g_ui_intro = 0, g_ui_outro = 0; // listes Intro (1 Off, 2 Metronome, 3.. A…) et Outro (1.. A…) ; 0 : rien
 int g_ui_kit = 0;                   // liste Kit (1..N) ; 0 : rien
 int g_ui_autofill = -1;             // Auto Fill (0 / 1) ; -1 : rien
+int g_ui_metro = -1;                // Metronome (0 / 1) ; -1 : rien
 std::string g_ui_song;              // chemin à montrer dans le sélecteur Song (Browse) ; vide : rien
 std::string g_ui_saved;             // fichier .dlsm à montrer dans le sélecteur Saved ; vide : rien
 std::string g_saved_shown;          // dernier .dlsm montré par le pont (son écho n'est pas un choix)
@@ -648,10 +652,12 @@ void ui_flush()
      * retour arriverait en retard et ramènerait un ancien tempo. */
     if (g_ui_tempo_late && now_s() - g_bpm_step_t > 0.4) { g_ui_tempo = g_ui_tempo_late; g_ui_tempo_late = 0; }
     if (!g_ui_groove && !g_ui_tempo && !g_ui_part && g_ui_var < 0 && !g_ui_intro && !g_ui_outro && g_ui_song.empty() &&
-        g_ui_saved.empty() && !g_ui_kit && g_ui_autofill < 0) return;
+        g_ui_saved.empty() && !g_ui_kit && g_ui_autofill < 0 && g_ui_metro < 0) return;
     std::vector<PipedalSet> v;
     if (g_ui_kit) v.push_back({URI_DRUM, "kit", (float)(g_ui_kit - 1)});
     if (g_ui_autofill >= 0) v.push_back({URI_DRUM, "auto_fill", (float)g_ui_autofill});
+    if (g_ui_metro >= 0) { v.push_back({URI_DRUM, "metronome", (float)g_ui_metro}); expect_echo("metro", g_ui_metro); }
+    g_ui_metro = -1;
     g_ui_kit = 0;
     g_ui_autofill = -1;
     if (g_ui_intro) v.push_back({URI_DRUM, "intro", (float)(g_ui_intro - 1)});
@@ -2805,7 +2811,8 @@ void drum_poll(pb_ctl *k)
     const uint32_t metro = PB_LOAD_RLX(&k->drum_metro);
     if (metro != g_dr_metro) {
         g_dr_metro = metro;
-        say("DLS Drum : %s", set_metronome(metro != 0).c_str());
+        if (!take_echo("metro", (int)metro))           // écho de ce que le pont a envoyé : rien à faire
+            say("DLS Drum : %s", set_metronome(metro != 0).c_str());
     }
     const uint32_t tempo = PB_LOAD_RLX(&k->drum_tempo);
     if (tempo != g_dr_tempo_seen) { g_dr_tempo_seen = tempo; g_dr_tempo_since = now_s(); }
