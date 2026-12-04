@@ -109,6 +109,7 @@ int g_sel = 0;                     // boucle choisie (0 = boucle 1)
 double g_sel_loop_beats = 0, g_sel_phase_b = 0;
 bool g_sel_phase_ok = false;
 bool transport_beats(double &now_b, double &bpb, double &beat_s);
+extern double g_loop_base[8];                      // début réel de chaque boucle (plus bas)
 std::thread g_thread;
 std::atomic<bool> g_run{false};
 int g_cmd = -1, g_osc = -1;
@@ -275,7 +276,11 @@ void sl_refresh()
         Loop &L = g_loops[i];
         if (m.args[1].s == "loop_len") {
             const float len = m.args[2].f;
-            if (len <= 0) { if (L.normalized) changed = true; L = Loop{}; }   // boucle vidée
+            if (len <= 0) {                            // boucle vidée
+                if (L.normalized) changed = true;
+                L = Loop{};
+                if (i < 8) g_loop_base[i] = -1;
+            }
             else {
                 if (L.len <= 0) { L.layers = 1; L.redo = 0; }               // prise de départ
                 L.len = len;
@@ -787,6 +792,7 @@ void mor_refresh_list();
 void show_saved(const std::string &dir);
 double size_beats(int abs);
 extern double g_part_start, g_phrase_len;
+extern double g_loop_base[8];                      // début réel de chaque boucle (temps du transport ; -1 : inconnu)
 extern bool g_loops_off;
 
 bool transport_rolling();
@@ -861,6 +867,7 @@ std::string play_from_start(bool drums_only = false)
                 }
                 g_lp_part = g_seq.loop_part;
                 g_part_start = 0;
+                if (nl >= 0 && nl < 8) g_loop_base[nl] = 0;
                 g_phrase_len = g_seq.loop.empty() ? 0 : phrase_ticks(g_seq.loop) / 48.0;
                 if (nl >= 0) select_loop((uint32_t)(nl + 1));
             }
@@ -1994,7 +2001,8 @@ void align_loop_end(double &at, double pre)
         !transport_beats(now_b, bpb, beat_s)) return;
     const double lb = std::round(g_loops[ol].len / beat_s);
     if (lb < 1) return;
-    const double t = g_part_start + std::ceil((at + pre - g_part_start) / lb - 1e-9) * lb;
+    const double base = ol < 8 && g_loop_base[ol] >= 0 ? g_loop_base[ol] : g_part_start;
+    const double t = base + std::ceil((at + pre - base) / lb - 1e-9) * lb;
     at = t - pre;
 }
 
@@ -3580,6 +3588,7 @@ double g_rec_arm_t = 0;                            // dernier Rec à l'arrêt (l
  * Intro et outro : pas de boucle. */
 int g_lp_part = -1;                                // partie dont la boucle joue (-1 : aucune)
 double g_part_start = 0;                           // début de cette partie (temps du transport)
+double g_loop_base[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
 double g_phrase_len = 0;                           // sa phrase, en temps
 
 int part_loop(int pi)
@@ -3643,8 +3652,12 @@ void rec_arm_tick()
     std::vector<LoopAct> keep;
     for (const LoopAct &a : g_acts) {
         const double send = a.quantized ? a.at - 0.5 : a.at - 0.004 / beat_s;
-        if (now_b >= send) hit_now(a.loop, a.hit);
-        else keep.push_back(a);
+        if (now_b >= send) {
+            if (a.loop >= 0 && a.loop < 8 && a.loop < (int)g_loops.size() &&
+                (a.hit == "trigger" || (a.hit == "record" && g_loops[a.loop].len <= 0 && g_loops[a.loop].state != SL_RECORD)))
+                g_loop_base[a.loop] = a.at;            // la boucle commence là
+            hit_now(a.loop, a.hit);
+        } else keep.push_back(a);
     }
     g_acts.swap(keep);
 }
@@ -3667,7 +3680,8 @@ double next_loop_start(double now_b, double beat_s, bool &ok)
     const double lb = std::round(g_loops[g_sel].len / beat_s);
     if (lb < 1) return 0;
     double base;
-    if (g_lp_part >= 0 && part_loop(g_lp_part) == g_sel) base = g_part_start;
+    if (g_sel < 8 && g_loop_base[g_sel] >= 0) base = g_loop_base[g_sel];
+    else if (g_lp_part >= 0 && part_loop(g_lp_part) == g_sel) base = g_part_start;
     else if (g_sel_phase_ok) base = g_sel_phase_b;
     else return 0;
     ok = true;
@@ -4405,7 +4419,10 @@ void cap_tick(pb_ctl *k)
         double nb, bp, bs;
         if (g_cap_page == 4 && g_sel >= 0 && g_sel < (int)g_loops.size() && transport_beats(nb, bp, bs)) {
             const bool mine = g_lp_part >= 0 && part_loop(g_lp_part) == g_sel;
-            if (g_loops[g_sel].len > 0 && mine) { lb = std::round(g_loops[g_sel].len / bs); off = g_part_start; }
+            if (g_loops[g_sel].len > 0 && mine) {
+                lb = std::round(g_loops[g_sel].len / bs);
+                off = g_sel < 8 && g_loop_base[g_sel] >= 0 ? g_loop_base[g_sel] : g_part_start;
+            }
             else if (g_loops[g_sel].len > 0 && g_sel_phase_ok) { lb = g_sel_loop_beats; off = g_sel_phase_b; }
             else if (mine && g_phrase_len >= 1) { lb = g_phrase_len; off = g_part_start; }   // vide : la phrase
         }
